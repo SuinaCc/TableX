@@ -3,6 +3,7 @@ import { defaultConfigs } from '../services/providers/defaults'
 import {
   configsFromModels,
   normalizeModelEntries,
+  refreshSeedModels,
 } from './useProviderStore'
 import type { ModelEntry } from '../services/providers/types'
 
@@ -49,6 +50,29 @@ describe('model library', () => {
     expect(models.map((model) => model.id)).toEqual(['m-a', 'm-b'])
     expect(models[0].model).toBe('deepseek-chat')
     expect(models[1].model).toBe('deepseek-reasoner')
+  })
+
+  it('refreshes untouched built-in members to the latest default model', () => {
+    const legacy = entry({
+      id: 'gpt',
+      name: 'GPT',
+      model: 'gpt-4.1',
+      preset: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+    })
+    const tuned = entry({
+      id: 'gemini',
+      name: 'Gemini',
+      model: 'gemini-2.5-pro',
+      preset: 'google',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      hasKey: true,
+    })
+    const models = refreshSeedModels(
+      normalizeModelEntries([legacy, tuned], defaultConfigs),
+    )
+    expect(models[0].model).toBe(defaultConfigs.gpt.model)
+    expect(models[1].model).toBe('gemini-2.5-pro')
   })
 
   it('ignores legacy agent assignments', () => {

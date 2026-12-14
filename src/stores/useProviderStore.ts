@@ -33,6 +33,7 @@ type ProviderState = {
   saveModelKey: (id: string, key: string) => Promise<SecretStatus>
   clearModelKey: (id: string) => Promise<void>
   hydrateSecrets: () => Promise<void>
+  refreshDefaultMembers: () => void
 }
 
 const seededIds: AgentId[] = ['claude', 'gpt', 'gemini']
@@ -179,6 +180,28 @@ function normalizeEntry(raw: unknown): ModelEntry | null {
   }
 }
 
+/** Untouched built-in members follow the latest default model of their preset. */
+export function refreshSeedModels(models: ModelEntry[]): ModelEntry[] {
+  return models.map((entry) => {
+    if (!seededIds.includes(entry.id as AgentId)) return entry
+    const agent = entry.id as AgentId
+    const seed = defaultConfigs[agent]
+    if (!seed) return entry
+    const untouched =
+      entry.name === defaultMemberName(agent) &&
+      entry.preset === defaultPresetIds[agent] &&
+      entry.baseUrl.trim() === seed.baseUrl &&
+      (entry.extraModels ?? []).length === 0 &&
+      entry.mode === 'api' &&
+      !entry.apiKey.trim() &&
+      !entry.hasKey &&
+      !entry.keyHint
+    const latest = presetById(entry.preset)?.models[0]
+    if (!untouched || !latest || entry.model === latest) return entry
+    return { ...entry, model: latest }
+  })
+}
+
 /** Every saved model is a member; older `agent` assignments are dropped. */
 export function normalizeModelEntries(
   value: unknown,
@@ -196,6 +219,24 @@ export function normalizeModelEntries(
     if (models.length >= 50) break
   }
   return models.length > 0 ? models : seedModels(fallback)
+}
+
+const SEED_REFRESH_KEY = 'tablex.providers.seed-refresh-2026-12'
+
+function seedRefreshDue(): boolean {
+  try {
+    return localStorage.getItem(SEED_REFRESH_KEY) !== '1'
+  } catch {
+    return false
+  }
+}
+
+function markSeedRefreshed(): void {
+  try {
+    localStorage.setItem(SEED_REFRESH_KEY, '1')
+  } catch {
+    // Storage can be unavailable; the seed still uses the latest defaults.
+  }
 }
 
 function configFromEntry(entry: ModelEntry): ProviderConfig {
@@ -362,6 +403,20 @@ export const useProviderStore = create<ProviderState>()(
           syncMembers(models)
           return { models, configs: configsFromModels(models) }
         })
+      },
+
+      refreshDefaultMembers: () => {
+        if (!seedRefreshDue()) return
+        const current = get().models
+        const models = refreshSeedModels(current)
+        const changed = models.some(
+          (entry, index) => entry.model !== current[index]?.model,
+        )
+        if (changed) {
+          syncMembers(models)
+          set({ models, configs: configsFromModels(models) })
+        }
+        markSeedRefreshed()
       },
 
       hydrateSecrets: async () => {
