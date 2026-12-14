@@ -1,5 +1,5 @@
 import { Check, Circle, Pencil } from 'lucide-react'
-import { agents, participantIds } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
@@ -8,6 +8,7 @@ import { Avatar } from './Avatar'
 
 export function TaskTab() {
   const configs = useProviderStore((state) => state.configs)
+  const models = useProviderStore((state) => state.models)
   const phaseIndex = useAppStore((state) => state.phaseIndex)
   const finished = useAppStore((state) => state.finished)
   const budgetUsed = useAppStore((state) => state.budgetUsed)
@@ -108,17 +109,17 @@ export function TaskTab() {
 
       <div className="inspector-section">
         <div className="inspector-label">{t('inspector.members')}</div>
-        {participantIds.map((id) => {
-          const agent = agents[id]
+        {models.map((entry) => {
+          const agent = getAgent(entry.id)
           return (
-            <div className="member-row" key={id}>
-              <Avatar author={id} size="xs" />
+            <div className="member-row" key={entry.id}>
+              <Avatar author={entry.id} size="xs" />
               <div className="member-copy">
                 <div className="member-name">{agent.name}</div>
                 <div className="member-role">{agent.role}</div>
               </div>
               <span className="member-model">
-                {configs[id].model || agent.model}
+                {configs[entry.id]?.model || agent.model}
               </span>
             </div>
           )

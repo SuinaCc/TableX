@@ -33,7 +33,6 @@ export type ModelPrice = {
 }
 
 const STORAGE_KEY = 'tablex.usage.v1'
-const AGENTS: AgentId[] = ['claude', 'gpt', 'gemini']
 
 /** Approximate USD → CNY rate used for the local estimate. */
 export const USD_TO_CNY = 7.2
@@ -115,21 +114,18 @@ const PRICES: Record<string, ModelPrice> = {
   gpt: { input: 2, output: 8 },
 }
 
-const FALLBACK_PRICES: Record<AgentId, ModelPrice> = {
-  claude: PRICES['claude-opus-5-5'],
-  gpt: PRICES['gpt-4.1'],
-  gemini: PRICES['gemini-2.5-pro'],
-}
+const DEFAULT_PRICE: ModelPrice = { input: 2, output: 8 }
 
-function isAgent(value: unknown): value is AgentId {
-  return typeof value === 'string' && (AGENTS as string[]).includes(value)
+/** Usage records may reference any member id, including deleted ones. */
+function isAgentId(value: unknown): value is AgentId {
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 function isRecord(value: unknown): value is UsageRecord {
   if (!value || typeof value !== 'object') return false
   const record = value as Partial<UsageRecord>
   return (
-    isAgent(record.agent) &&
+    isAgentId(record.agent) &&
     typeof record.model === 'string' &&
     typeof record.inputTokens === 'number' &&
     typeof record.outputTokens === 'number' &&
@@ -138,14 +134,14 @@ function isRecord(value: unknown): value is UsageRecord {
   )
 }
 
-export function priceFor(agent: AgentId, model: string): ModelPrice {
+export function priceFor(_agent: AgentId, model: string): ModelPrice {
   const key = model.trim().toLowerCase()
   if (key in PRICES) return PRICES[key]
   const contained = Object.keys(PRICES)
     .sort((a, b) => b.length - a.length)
     .find((candidate) => key.includes(candidate))
   if (contained) return PRICES[contained]
-  return FALLBACK_PRICES[agent]
+  return DEFAULT_PRICE
 }
 
 export function bucketCostCny(bucket: UsageBucket): number {

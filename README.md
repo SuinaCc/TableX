@@ -1,6 +1,6 @@
 # TableX · 桌面版
 
-把多个 AI 拉进一张圆桌，下发任务，让它们讨论、评审、收敛，最后交付一份可导出的结果；也可以单独私聊。当前是 **v0.13.1**：Tauri 桌面壳已接通，私聊与圆桌都由本机 Rust 进程直连模型服务，也可切到网页版会话；API Key 存入 Windows 凭据管理器，会话、运行历史、交付物与真实用量落本地 SQLite。每个成员可从 18 个内置服务商中选择（Anthropic、OpenAI、Google Gemini、DeepSeek、通义千问、MiniMax、Moonshot Kimi、智谱 GLM、火山方舟、百川、零一万物、SiliconFlow、OpenRouter、Groq、Mistral、xAI、Ollama 本地与自定义），也可手填 Base URL、模型与协议。支持多圆桌（新建、切换、重命名、删除、拖拽排序，按房间隔离任务与运行）、连续追问、运行历史回看、HTML / PDF 导出、可配置预算与三套主题色。
+把多个 AI 拉进一张圆桌，下发任务，让它们讨论、评审、收敛，最后交付一份可导出的结果；也可以单独私聊。当前是 **v0.14.0**：Tauri 桌面壳已接通，私聊与圆桌都由本机 Rust 进程直连模型服务，也可切到网页版会话；API Key 存入 Windows 凭据管理器，会话、运行历史、交付物与真实用量落本地 SQLite。每个模型就是一位成员，可从 18 个内置服务商中选择（Anthropic、OpenAI、Google Gemini、DeepSeek、通义千问、MiniMax、Moonshot Kimi、智谱 GLM、火山方舟、百川、零一万物、SiliconFlow、OpenRouter、Groq、Mistral、xAI、Ollama 本地与自定义），也可手填 Base URL、模型与协议。支持多圆桌（新建、切换、重命名、删除、拖拽排序，按房间隔离任务与运行）、连续追问、运行历史回看、HTML / PDF 导出、可配置预算与三套主题色、开机自启与 GitHub Release 更新检查。
 
 完整产品定义见 [`docs/PRD.md`](docs/PRD.md)。
 
@@ -55,12 +55,12 @@ CI 位于 `.github/workflows/ci.yml`：Windows 上运行 `pnpm test`、`pnpm bui
 
 1. 打开右上角设置，或私聊页右上角的模型设置图标。
 2. 在「模型与 API」中点击「添加模型」，从「服务商」下拉选择厂商（Anthropic、OpenAI、DeepSeek、通义千问、MiniMax 等 18 个预设，也支持自定义协议与地址）。
-3. 在「使用成员」中选择这个模型由 Claude / GPT / Gemini 哪一位使用；「不指定」则只保存配置，不参与对话。
+3. 填写「名称」；每添加一个模型就新增一位成员，名称即成员显示名。
 4. 填入 API Key；模型、Base URL 与协议会按服务商预填，可手动修改。模型输入框右侧点「加入候选」可把任意模型 ID 加入列表。本地 Ollama 或自建服务可留空密钥。
-5. 点「测试连接」确认可用，再「保存」。模型卡片可展开继续修改；未指定成员的模型可两步确认删除。
+5. 点「测试连接」确认可用，再「保存」。模型卡片可展开继续修改；任意成员可两步确认删除，至少保留一位。
 6. 进入私聊，消息会直接请求所选服务商，回复以流式返回。
-7. 圆桌需要三家都配置完成。进入任一圆桌点击「开始圆桌」，Claude 主持并依次跑完 4 轮（澄清与计划、独立初稿、交叉评审、收敛与交付）；中途可随时「停止」，已生成内容保留。侧栏内置「产品评审」「代码评审」「读书会」，也可用底部的「新建圆桌」创建自定义房间。
-8. 运行结束后可以继续追问：默认由 Claude 回答，之后未点名时沿用上一次回答者；输入 `@GPT` / `@Gemini` / `@Claude` 可切换。回复流式进入对话，可随时停止。
+7. 圆桌会包含所有已配置成员，至少需要一位。进入任一圆桌点击「开始圆桌」，第一位成员主持并依次跑完 4 轮（澄清与计划、独立初稿、交叉评审、收敛与交付）；中途可随时「停止」，已生成内容保留。侧栏内置「产品评审」「代码评审」「读书会」，也可用底部的「新建圆桌」创建自定义房间。
+8. 运行结束后可以继续追问：默认由最后一位回答者继续，未配置时回到第一位成员；输入 `@成员名` 可切换。回复流式进入对话，可随时停止。
 9. 首 Token 超时会自动中止（API 60s / 网页 120s），已生成内容保留；私聊失败可直接点「重试」。
 
 - 支持随时「停止」，已生成的部分会保留。
@@ -73,13 +73,12 @@ CI 位于 `.github/workflows/ci.yml`：Windows 上运行 `pnpm test`、`pnpm bui
 
 ## 网页版聊天（桌面端）
 
-不配置 API Key 时，也可以直接使用 ChatGPT / Claude / Gemini 的网页会话（免费或订阅额度）。网页版开关在每个模型的配置里，只有把该厂商的模型指定给对应成员时才会出现：
+不配置 API Key 时，也可以直接使用 ChatGPT / Claude / Gemini 的网页会话（免费或订阅额度）。网页版按厂商站点绑定，任何使用 Anthropic / OpenAI / Google Gemini 预设的成员都能启用：
 
-1. 设置 →「模型与 API」，展开指定给 Claude / GPT / Gemini 的官方模型（Anthropic → Claude、OpenAI → GPT、Google → Gemini）。
-2. 在表单内的「网页版聊天」区点「打开」，在该窗口中登录并进入一个对话。
-3. 点「检测」确认页面已注入且输入框可用（会区分窗口未开、页面未就绪、输入框正常、正在生成）。
-4. 打开「网页版聊天」开关并保存。
-5. 回到私聊或圆桌发送消息：内容写入该网页窗口的输入框，回复整段同步回 TableX。同一区的「打开」在窗口已开时变为「关闭」，点击即销毁该窗口。
+1. 设置 →「模型与 API」，展开使用对应厂商预设的成员（Anthropic → Claude、OpenAI → ChatGPT、Google Gemini → Gemini）。
+2. 在「网页版聊天」区点醒目的「打开并登录 …」按钮，在该窗口中完成登录并进入一个对话；按钮会随窗口状态变为「继续登录 …」或「已登录」。
+3. 打开「网页版聊天」开关并保存。
+4. 回到私聊或圆桌发送消息：内容写入该网页窗口的输入框，回复整段同步回 TableX。窗口打开时可用「检测」复查输入框，或「关闭窗口」销毁。
 
 - 网页窗口使用应用共用的 WebView2 配置，登录一次即可；TableX 只驱动输入框与读取回复，不读取或导出 Cookie、密码。
 - 网页版仅桌面端可用，依赖各站点现有页面结构；站点改版可能失效，适配集中在 `src-tauri/assets/webchat-adapter.js`，设置页的「检测」用于快速判断输入框是否仍可用。
@@ -91,7 +90,7 @@ CI 位于 `.github/workflows/ci.yml`：Windows 上运行 `pnpm test`、`pnpm bui
 | 层 | 职责 |
 |---|---|
 | React 前端 | 界面、消息流、设置；通过 `@tauri-apps/api` 调用命令 |
-| Rust 命令 | `secret_status` / `set_secret` / `clear_secret`；`test_connection`；`stream_chat` / `stop_stream`；`load_chats` / `save_chat`；`record_usage` / `usage_summary`；`list_rooms` / `save_room` / `rename_room` / `delete_room` / `reorder_rooms`；`load_room_task` / `save_room_task` / `load_room_run` / `save_room_run` / `save_room_artifact` / `load_room_run_by_id` / `list_room_runs` / `delete_room_run`；`open_web_chat` / `close_web_chat` / `web_chat_status` / `web_chat_probe` / `web_chat_ask` / `stop_web_chat` |
+| Rust 命令 | `secret_status` / `set_secret` / `clear_secret`；`test_connection`；`stream_chat` / `stop_stream`；`load_chats` / `save_chat`；`record_usage` / `usage_summary`；`list_rooms` / `save_room` / `rename_room` / `delete_room` / `reorder_rooms`；`load_room_task` / `save_room_task` / `load_room_run` / `save_room_run` / `save_room_artifact` / `load_room_run_by_id` / `list_room_runs` / `delete_room_run`；`open_web_chat` / `close_web_chat` / `web_chat_status` / `web_chat_probe` / `web_chat_ask` / `stop_web_chat`；`autostart_status` / `set_autostart` / `check_update` / `open_external` |
 | 凭据 | Windows Credential Manager，不落盘到前端存储 |
 | 数据库 | `%APPDATA%\com.tablex.desktop\tablex.db`，SQLite WAL，`rooms`、`private_messages`、`usage_events`、`room_tasks`、`room_runs`、`room_artifacts` 表 |
 | 网络 | API：`reqwest` + SSE 解析，逐段通过 `Channel<StreamEvent>` 推送；取消令牌支持中途停止。网页版：独立 `webchat-<provider>` 窗口 + 注入适配脚本，Rust 用 `eval_with_callback` 读取页面状态并轮询回复 |
@@ -147,6 +146,15 @@ TABLEX_WEBCHAT_CLAUDE_URL=http://127.0.0.1:8899/ pnpm desktop
 在设置 →「模型与 API」展开 Claude 的官方模型，在表单内打开网页版窗口并切到网页模式即可测试完整链路。
 
 ## 已实现
+
+**v0.14.0 成员即模型**
+
+- 去掉「使用成员」绑定：添加模型就是新增成员，每位成员有独立名称、配置、私聊与圆桌席位。
+- 模型卡片改为成员卡片，可改名、展开编辑与两步确认删除；圆桌按已配置成员动态运行，第一位成员主持。
+- 下拉框改为自定义选择器，支持键盘导航、点击外部关闭与不被折叠卡片裁切。
+- 网页版聊天登录区改为大号主按钮，随窗口状态显示「打开并登录 / 继续登录 / 已登录」，自动检测状态。
+- 新增开机自启开关（HKCU Run）与 GitHub Release 自动检查更新（可填 owner/repo，手动检查与下载）。
+- 服务商默认模型更新到 2026-12 的最新列表。
 
 **v0.13.1 品牌图标统一**
 

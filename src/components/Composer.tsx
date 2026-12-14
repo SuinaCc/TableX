@@ -1,8 +1,9 @@
 import { ArrowUp, AtSign, Paperclip, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { agents, participantIds } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
+import { useProviderStore } from '../stores/useProviderStore'
 import { Avatar } from './Avatar'
 
 export function Composer() {
@@ -11,6 +12,7 @@ export function Composer() {
   const sendUserMessage = useAppStore((state) => state.sendUserMessage)
   const stopFollowUp = useAppStore((state) => state.stopFollowUp)
   const showToast = useAppStore((state) => state.showToast)
+  const models = useProviderStore((state) => state.models)
   const [value, setValue] = useState('')
   const [mentionOpen, setMentionOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -51,17 +53,20 @@ export function Composer() {
       <div className="composer">
         {mentionOpen ? (
           <div className="mention-menu">
-            {participantIds.map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => insertMention(agents[id].name)}
-              >
-                <Avatar author={id} size="xs" />
-                <span>{agents[id].name}</span>
-                <small>{agents[id].role}</small>
-              </button>
-            ))}
+            {models.map((entry) => {
+              const member = getAgent(entry.id)
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => insertMention(member.name)}
+                >
+                  <Avatar author={entry.id} size="xs" />
+                  <span>{member.name}</span>
+                  <small>{member.role}</small>
+                </button>
+              )
+            })}
           </div>
         ) : null}
         <textarea

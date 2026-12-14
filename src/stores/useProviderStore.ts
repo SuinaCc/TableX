@@ -1,14 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { syncMembers, defaultMemberName } from '../data/cast'
 import type { AgentId } from '../types'
 import { defaultConfigs } from '../services/providers/defaults'
 import {
   CUSTOM_PRESET_ID,
   defaultPresetIds,
-  defaultProtocolFor,
   inferPresetByBaseUrl,
   presetById,
-  presetSupportsWebChat,
+  webChatSiteForPreset,
 } from '../services/providers/presets'
 import type {
   ModelEntry,
@@ -29,14 +29,13 @@ type ProviderState = {
   models: ModelEntry[]
   addModelEntry: (entry: ModelEntry) => void
   updateModel: (id: string, patch: Partial<ModelEntry>) => void
-  assignModel: (id: string, agent: AgentId | null) => void
   removeModel: (id: string) => Promise<boolean>
   saveModelKey: (id: string, key: string) => Promise<SecretStatus>
   clearModelKey: (id: string) => Promise<void>
   hydrateSecrets: () => Promise<void>
 }
 
-const AGENT_IDS: AgentId[] = ['claude', 'gpt', 'gemini']
+const seededIds: AgentId[] = ['claude', 'gpt', 'gemini']
 
 function cloneDefaults(): ProviderConfigs {
   return {
@@ -65,18 +64,6 @@ function isProtocol(value: unknown): value is Protocol {
   return value === 'anthropic' || value === 'openai' || value === 'gemini'
 }
 
-function isAgent(value: unknown): value is AgentId {
-  return value === 'claude' || value === 'gpt' || value === 'gemini'
-}
-
-function newModelId(): string {
-  const cryptoObject = globalThis.crypto
-  if (cryptoObject && typeof cryptoObject.randomUUID === 'function') {
-    return `m-${cryptoObject.randomUUID()}`
-  }
-  return `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
-}
-
 function resolvePreset(
   agent: AgentId,
   entry: Partial<ProviderConfig>,
@@ -87,27 +74,29 @@ function resolvePreset(
   }
   const inferred = inferPresetByBaseUrl(baseUrl)
   if (inferred) return inferred.id
-  const fallbackUrl = defaultConfigs[agent].baseUrl
+  const fallbackUrl = defaultConfigs[agent]?.baseUrl ?? ''
   if (baseUrl.trim() && baseUrl.trim() !== fallbackUrl) return CUSTOM_PRESET_ID
-  return defaultPresetIds[agent]
+  return defaultPresetIds[agent] ?? CUSTOM_PRESET_ID
 }
 
+/** Merge legacy persisted provider configs, which were keyed by member id. */
 function mergeConfigs(persisted: unknown): ProviderConfigs {
   const base = cloneDefaults()
   if (!persisted || typeof persisted !== 'object') return base
-  const raw = persisted as Partial<Record<AgentId, Partial<ProviderConfig>>>
-  for (const agent of Object.keys(base) as AgentId[]) {
+  const raw = persisted as Record<string, Partial<ProviderConfig> | undefined>
+  for (const agent of Object.keys(base)) {
     const entry = raw[agent]
     if (!entry || typeof entry !== 'object') continue
+    const seed = base[agent]
     const baseUrl =
-      typeof entry.baseUrl === 'string' ? entry.baseUrl : base[agent].baseUrl
+      typeof entry.baseUrl === 'string' ? entry.baseUrl : seed.baseUrl
     const preset = resolvePreset(agent, entry, baseUrl)
     const protocol = isProtocol(entry.protocol)
       ? entry.protocol
-      : (presetById(preset)?.protocol ?? defaultProtocolFor(agent))
+      : (presetById(preset)?.protocol ?? seed.protocol ?? 'openai')
     base[agent] = {
-      apiKey: typeof entry.apiKey === 'string' ? entry.apiKey : base[agent].apiKey,
-      model: typeof entry.model === 'string' ? entry.model : base[agent].model,
+      apiKey: typeof entry.apiKey === 'string' ? entry.apiKey : seed.apiKey,
+      model: typeof entry.model === 'string' ? entry.model : seed.model,
       baseUrl,
       preset,
       protocol,
@@ -118,6 +107,17 @@ function mergeConfigs(persisted: unknown): ProviderConfigs {
   return base
 }
 
+function nameFor(entry: Partial<ModelEntry>): string {
+  const typed = typeof entry.name === 'string' ? entry.name.trim() : ''
+  if (typed) return typed
+  if (typeof entry.id === 'string') {
+    const builtin = defaultMemberName(entry.id)
+    if (builtin) return builtin
+  }
+  const preset = presetById(entry.preset)
+  return preset?.label || entry.model?.trim() || '成员'
+}
+
 function entryFromConfig(
   id: string,
   agent: AgentId,
@@ -125,12 +125,15 @@ function entryFromConfig(
 ): ModelEntry {
   return {
     id,
-    agent,
+    name: defaultMemberName(agent) || nameFor({ id, preset: config.preset }),
     apiKey: config.apiKey,
     model: config.model,
     baseUrl: config.baseUrl,
-    preset: config.preset ?? defaultPresetIds[agent],
-    protocol: config.protocol ?? defaultProtocolFor(agent),
+    preset: config.preset ?? defaultPresetIds[agent] ?? CUSTOM_PRESET_ID,
+    protocol:
+      config.protocol ??
+      presetById(config.preset ?? '')?.protocol ??
+      'openai',
     extraModels: normalizeModels(config.extraModels),
     mode: config.mode === 'web' ? 'web' : 'api',
     hasKey: config.hasKey,
@@ -139,12 +142,14 @@ function entryFromConfig(
 }
 
 function seedModels(configs: ProviderConfigs): ModelEntry[] {
-  return AGENT_IDS.map((agent) => entryFromConfig(agent, agent, configs[agent]))
+  return seededIds.map((agent) =>
+    entryFromConfig(agent, agent, configs[agent] ?? defaultConfigs[agent]),
+  )
 }
 
 function normalizeEntry(raw: unknown): ModelEntry | null {
   if (!raw || typeof raw !== 'object') return null
-  const entry = raw as Partial<ModelEntry>
+  const entry = raw as Partial<ModelEntry> & { agent?: unknown }
   if (typeof entry.id !== 'string') return null
   const id = entry.id.trim()
   if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return null
@@ -159,7 +164,7 @@ function normalizeEntry(raw: unknown): ModelEntry | null {
 
   return {
     id,
-    agent: isAgent(entry.agent) ? entry.agent : null,
+    name: nameFor({ ...entry, id, preset }),
     apiKey: typeof entry.apiKey === 'string' ? entry.apiKey : '',
     model: typeof entry.model === 'string' ? entry.model : '',
     baseUrl: rawBaseUrl || known?.baseUrl || '',
@@ -174,7 +179,7 @@ function normalizeEntry(raw: unknown): ModelEntry | null {
   }
 }
 
-/** Normalize the persisted library and guarantee one model per member. */
+/** Every saved model is a member; older `agent` assignments are dropped. */
 export function normalizeModelEntries(
   value: unknown,
   fallback: ProviderConfigs,
@@ -190,41 +195,12 @@ export function normalizeModelEntries(
     models.push(entry)
     if (models.length >= 50) break
   }
-  if (models.length === 0) return seedModels(fallback)
-
-  const claimed = new Set<AgentId>()
-  for (const entry of models) {
-    if (!entry.agent) continue
-    if (claimed.has(entry.agent)) {
-      entry.agent = null
-      continue
-    }
-    claimed.add(entry.agent)
-  }
-
-  for (const agent of AGENT_IDS) {
-    if (claimed.has(agent)) continue
-    const free = models.find(
-      (entry) => entry.agent === null && entry.id === agent,
-    )
-    if (free) {
-      free.agent = agent
-      claimed.add(agent)
-      continue
-    }
-    const id = seen.has(agent) ? newModelId() : agent
-    seen.add(id)
-    models.push(entryFromConfig(id, agent, fallback[agent]))
-    claimed.add(agent)
-  }
-
-  return models
+  return models.length > 0 ? models : seedModels(fallback)
 }
 
 function configFromEntry(entry: ModelEntry): ProviderConfig {
   const known = presetById(entry.preset)
-  const web =
-    presetSupportsWebChat(entry.agent, entry.preset) && entry.mode === 'web'
+  const web = Boolean(webChatSiteForPreset(entry.preset)) && entry.mode === 'web'
   return {
     apiKey: entry.apiKey,
     model: entry.model,
@@ -239,36 +215,10 @@ function configFromEntry(entry: ModelEntry): ProviderConfig {
   }
 }
 
-/** Runtime configs mirror the model assigned to each member. */
-export function configsFromModels(
-  models: ModelEntry[],
-  fallback: ProviderConfigs,
-): ProviderConfigs {
-  const next = { ...fallback }
-  for (const agent of AGENT_IDS) {
-    const entry = models.find((model) => model.agent === agent)
-    next[agent] = entry
-      ? configFromEntry(entry)
-      : { ...fallback[agent], secretId: agent }
-  }
-  return next
-}
-
-function entriesAfterAssign(
-  models: ModelEntry[],
-  id: string,
-  agent: AgentId,
-): ModelEntry[] {
-  const next = models.map((entry) => ({ ...entry }))
-  const target = next.find((entry) => entry.id === id)
-  if (!target || target.agent === agent) return models
-
-  const occupant = next.find(
-    (entry) => entry.agent === agent && entry.id !== id,
-  )
-  const previous = target.agent
-  if (occupant) occupant.agent = previous ?? null
-  target.agent = agent
+/** Runtime configs, keyed by member id, mirror the model library. */
+export function configsFromModels(models: ModelEntry[]): ProviderConfigs {
+  const next: ProviderConfigs = {}
+  for (const entry of models) next[entry.id] = configFromEntry(entry)
   return next
 }
 
@@ -276,16 +226,9 @@ function entriesAfterAdd(
   models: ModelEntry[],
   entry: ModelEntry,
 ): ModelEntry[] {
-  const next = models
-    .filter((item) => item.id !== entry.id)
-    .map((item) => ({ ...item }))
-  if (entry.agent) {
-    for (const item of next) {
-      if (item.agent === entry.agent) item.agent = null
-    }
-  }
+  const next = models.filter((item) => item.id !== entry.id)
   next.unshift({ ...entry })
-  return next
+  return next.slice(0, 50)
 }
 
 function tailOf(key: string): string {
@@ -297,7 +240,7 @@ function legacyStoredKey(agent: AgentId): string {
     const raw = localStorage.getItem('tablex.providers.v1')
     if (!raw) return ''
     const parsed = JSON.parse(raw) as {
-      state?: { configs?: Partial<Record<AgentId, { apiKey?: unknown }>> }
+      state?: { configs?: Record<string, { apiKey?: unknown } | undefined> }
     }
     const key = parsed.state?.configs?.[agent]?.apiKey
     return typeof key === 'string' ? key.trim() : ''
@@ -311,50 +254,50 @@ let hydration: Promise<void> | null = null
 export const useProviderStore = create<ProviderState>()(
   persist(
     (set, get) => ({
-      configs: cloneDefaults(),
+      configs: configsFromModels(seedModels(cloneDefaults())),
       models: seedModels(cloneDefaults()),
 
       addModelEntry: (entry) => {
         set((state) => {
           const models = entriesAfterAdd(state.models, entry)
-          return { models, configs: configsFromModels(models, state.configs) }
+          syncMembers(models)
+          return { models, configs: configsFromModels(models) }
         })
       },
 
       updateModel: (id, patch) => {
         const fields = { ...patch }
-        delete fields.agent
         delete fields.id
         set((state) => {
           const models = state.models.map((entry) =>
-            entry.id === id ? { ...entry, ...fields, id: entry.id } : entry,
+            entry.id === id
+              ? {
+                  ...entry,
+                  ...fields,
+                  id: entry.id,
+                  name: (fields.name ?? entry.name).trim() || entry.name,
+                }
+              : entry,
           )
-          return { models, configs: configsFromModels(models, state.configs) }
-        })
-      },
-
-      assignModel: (id, agent) => {
-        if (!agent) return
-        set((state) => {
-          const models = entriesAfterAssign(state.models, id, agent)
-          if (models === state.models) return state
-          return { models, configs: configsFromModels(models, state.configs) }
+          syncMembers(models)
+          return { models, configs: configsFromModels(models) }
         })
       },
 
       removeModel: async (id) => {
-        const entry = get().models.find((model) => model.id === id)
-        if (!entry || entry.agent) return false
+        if (get().models.length <= 1) return false
+        if (!get().models.some((model) => model.id === id)) return false
         if (isTauriRuntime()) {
           try {
             await removeSecret(id)
           } catch {
-            // Removing the config should still succeed if the vault is empty.
+            // Removing the member should still succeed if the vault is empty.
           }
         }
         set((state) => {
           const models = state.models.filter((model) => model.id !== id)
-          return { models, configs: configsFromModels(models, state.configs) }
+          syncMembers(models)
+          return { models, configs: configsFromModels(models) }
         })
         return true
       },
@@ -377,7 +320,8 @@ export const useProviderStore = create<ProviderState>()(
                   }
                 : entry,
             )
-            return { models, configs: configsFromModels(models, state.configs) }
+            syncMembers(models)
+            return { models, configs: configsFromModels(models) }
           })
           return status
         }
@@ -394,7 +338,8 @@ export const useProviderStore = create<ProviderState>()(
                 }
               : entry,
           )
-          return { models, configs: configsFromModels(models, state.configs) }
+          syncMembers(models)
+          return { models, configs: configsFromModels(models) }
         })
         return status
       },
@@ -414,7 +359,8 @@ export const useProviderStore = create<ProviderState>()(
                 }
               : entry,
           )
-          return { models, configs: configsFromModels(models, state.configs) }
+          syncMembers(models)
+          return { models, configs: configsFromModels(models) }
         })
       },
 
@@ -429,7 +375,7 @@ export const useProviderStore = create<ProviderState>()(
             if (!entry) continue
             const legacyKey =
               entry.apiKey.trim() ||
-              (isAgent(id) ? legacyStoredKey(id) : '')
+              (seededIds.includes(id) ? legacyStoredKey(id) : '')
 
             if (legacyKey) {
               try {
@@ -445,9 +391,10 @@ export const useProviderStore = create<ProviderState>()(
                         }
                       : item,
                   )
+                  syncMembers(models)
                   return {
                     models,
-                    configs: configsFromModels(models, state.configs),
+                    configs: configsFromModels(models),
                   }
                 })
                 continue
@@ -469,9 +416,10 @@ export const useProviderStore = create<ProviderState>()(
                       }
                     : item,
                 )
+                syncMembers(models)
                 return {
                   models,
-                  configs: configsFromModels(models, state.configs),
+                  configs: configsFromModels(models),
                 }
               })
             } catch {
@@ -479,9 +427,10 @@ export const useProviderStore = create<ProviderState>()(
                 const models = state.models.map((item) =>
                   item.id === id ? { ...item, apiKey: '' } : item,
                 )
+                syncMembers(models)
                 return {
                   models,
-                  configs: configsFromModels(models, state.configs),
+                  configs: configsFromModels(models),
                 }
               })
             }
@@ -493,24 +442,11 @@ export const useProviderStore = create<ProviderState>()(
     }),
     {
       name: 'tablex.providers.v1',
-      version: 1,
+      version: 2,
+      migrate: (persisted) => persisted as ProviderState,
       partialize: (state) => {
         if (!isTauriRuntime()) {
-          return { configs: state.configs, models: state.models }
-        }
-        const configs = {} as ProviderConfigs
-        for (const agent of Object.keys(state.configs) as AgentId[]) {
-          const config = state.configs[agent]
-          configs[agent] = {
-            apiKey: '',
-            model: config.model,
-            baseUrl: config.baseUrl,
-            preset: config.preset,
-            protocol: config.protocol,
-            extraModels: config.extraModels ?? [],
-            mode: config.mode === 'web' ? 'web' : 'api',
-            secretId: config.secretId,
-          }
+          return { models: state.models }
         }
         const models = state.models.map((entry) => ({
           ...entry,
@@ -518,7 +454,7 @@ export const useProviderStore = create<ProviderState>()(
           hasKey: false,
           keyHint: undefined,
         }))
-        return { configs, models }
+        return { models }
       },
       merge: (persisted, current) => {
         const state = persisted as
@@ -526,10 +462,11 @@ export const useProviderStore = create<ProviderState>()(
           | undefined
         const base = mergeConfigs(state?.configs)
         const models = normalizeModelEntries(state?.models, base)
+        syncMembers(models)
         return {
           ...current,
           models,
-          configs: configsFromModels(models, base),
+          configs: configsFromModels(models),
         }
       },
     },

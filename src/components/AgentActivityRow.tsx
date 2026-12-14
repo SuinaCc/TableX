@@ -8,7 +8,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { useAppStore } from '../stores/useAppStore'
 import type { AgentActivity } from '../types'
 import { Avatar } from './Avatar'
@@ -30,7 +30,7 @@ export function AgentActivityRow({
 }) {
   const setInspectorOpen = useAppStore((state) => state.setInspectorOpen)
   const setInspectorTab = useAppStore((state) => state.setInspectorTab)
-  const agent = agents[activity.agent]
+  const agent = getAgent(activity.agent)
 
   const openTrace = (): void => {
     setInspectorOpen(true)
@@ -38,7 +38,7 @@ export function AgentActivityRow({
   }
 
   if (activity.kind === 'handoff' && activity.to) {
-    const target = agents[activity.to]
+    const target = getAgent(activity.to)
     return (
       <button
         type="button"

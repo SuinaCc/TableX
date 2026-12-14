@@ -1,9 +1,11 @@
-import { Monitor, Moon, Sun, X } from 'lucide-react'
+import { Download, Loader2, Monitor, Moon, RefreshCw, Sun, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
+import { isTauriRuntime } from '../services/platform'
+import { openExternal } from '../services/updater'
 import {
   bucketCostCny,
   totalCostCny,
@@ -13,6 +15,7 @@ import { useAppStore } from '../stores/useAppStore'
 import { useUsageStore } from '../stores/useUsageStore'
 import type { ThemeMode } from '../types'
 import { ACCENT_IDS, ACCENTS } from '../utils/accents'
+import { APP_VERSION } from '../version'
 import { BrandMark } from './BrandMark'
 import { ProviderSettings } from './ProviderSettings'
 import { Switch } from './Switch'
@@ -40,14 +43,28 @@ export function SettingsSheet() {
   const setAccent = useAppStore((state) => state.setAccent)
   const monthlyBudgetCny = useAppStore((state) => state.monthlyBudgetCny)
   const setMonthlyBudget = useAppStore((state) => state.setMonthlyBudget)
+  const autoStart = useAppStore((state) => state.autoStart)
+  const autoStartLoaded = useAppStore((state) => state.autoStartLoaded)
+  const setAutoStart = useAppStore((state) => state.setAutoStart)
+  const autoUpdate = useAppStore((state) => state.autoUpdate)
+  const setAutoUpdate = useAppStore((state) => state.setAutoUpdate)
+  const updateRepo = useAppStore((state) => state.updateRepo)
+  const setUpdateRepo = useAppStore((state) => state.setUpdateRepo)
+  const updateInfo = useAppStore((state) => state.updateInfo)
+  const updateBusy = useAppStore((state) => state.updateBusy)
+  const checkUpdates = useAppStore((state) => state.checkUpdates)
   const usage = useUsageStore((state) => state.summary)
   const [budgetDraft, setBudgetDraft] = useState(String(monthlyBudgetCny))
+  const [repoDraft, setRepoDraft] = useState(updateRepo)
   const sheetRef = useRef<HTMLElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
+  const desktop = isTauriRuntime()
 
   useEffect(() => {
-    if (open) setBudgetDraft(String(monthlyBudgetCny))
-  }, [open, monthlyBudgetCny])
+    if (!open) return
+    setBudgetDraft(String(monthlyBudgetCny))
+    setRepoDraft(updateRepo)
+  }, [open, monthlyBudgetCny, updateRepo])
 
   const commitBudget = (): void => {
     const value = Number(budgetDraft)
@@ -57,6 +74,18 @@ export function SettingsSheet() {
       return
     }
     setBudgetDraft(String(monthlyBudgetCny))
+  }
+
+  const commitRepo = (): void => {
+    const repo = repoDraft.trim()
+    setUpdateRepo(repo)
+    setRepoDraft(repo)
+  }
+
+  const runCheck = (): void => {
+    const repo = repoDraft.trim()
+    setUpdateRepo(repo)
+    void checkUpdates()
   }
 
   useEffect(() => {
@@ -213,6 +242,105 @@ export function SettingsSheet() {
               </div>
 
               <div className="setting-group">
+                <div className="setting-group-title">
+                  {t('settings.startup')}
+                </div>
+                {desktop ? (
+                  <div className="setting-row">
+                    <div className="setting-copy">
+                      <div className="setting-name">
+                        {t('settings.autostart')}
+                      </div>
+                    </div>
+                    <Switch
+                      checked={autoStart}
+                      disabled={!autoStartLoaded}
+                      onChange={(value) => void setAutoStart(value)}
+                      label={t('settings.autostart')}
+                    />
+                  </div>
+                ) : null}
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-name">
+                      {t('settings.autoUpdate')}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={autoUpdate}
+                    onChange={setAutoUpdate}
+                    label={t('settings.autoUpdate')}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-name">
+                      {t('settings.updateRepo')}
+                    </div>
+                  </div>
+                  <input
+                    className="update-repo-input"
+                    type="text"
+                    value={repoDraft}
+                    placeholder={t('settings.updateRepoPlaceholder')}
+                    aria-label={t('settings.updateRepo')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setRepoDraft(event.target.value)}
+                    onBlur={commitRepo}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        commitRepo()
+                      }
+                    }}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div
+                      className={`setting-name update-state${
+                        updateInfo?.hasUpdate ? ' is-new' : ''
+                      }`}
+                    >
+                      {updateInfo
+                        ? updateInfo.hasUpdate
+                          ? `${t('settings.newVersion')} v${updateInfo.latest}`
+                          : t('settings.upToDate')
+                        : ''}
+                    </div>
+                  </div>
+                  <div className="update-actions">
+                    {updateInfo?.hasUpdate && updateInfo.url ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary update-button"
+                        onClick={() => void openExternal(updateInfo.url)}
+                      >
+                        <Download size={12} />
+                        {t('settings.download')}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn update-button"
+                      disabled={updateBusy}
+                      onClick={runCheck}
+                    >
+                      {updateBusy ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        <RefreshCw size={12} />
+                      )}
+                      {updateBusy
+                        ? t('settings.checkingUpdate')
+                        : t('settings.checkUpdate')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="setting-group">
                 <div className="setting-group-title">{t('settings.usage')}</div>
                 <div className="setting-row">
                   <div className="setting-copy">
@@ -252,7 +380,7 @@ export function SettingsSheet() {
                         key={`${bucket.agent}-${bucket.model}`}
                       >
                         <span className="usage-line-name">
-                          {agents[bucket.agent].name}
+                          {getAgent(bucket.agent).name}
                           <em>{bucket.model}</em>
                         </span>
                         <span className="usage-line-meta">
@@ -279,7 +407,7 @@ export function SettingsSheet() {
                     <BrandMark size={22} />
                     <span>TableX</span>
                   </div>
-                  <div>{t('settings.version')}</div>
+                  <div>TableX {APP_VERSION}</div>
                 </div>
               </div>
             </div>

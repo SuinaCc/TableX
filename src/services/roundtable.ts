@@ -8,6 +8,7 @@ import type {
   TaskSpec,
   WhiteboardItem,
 } from '../types'
+import { getAgent } from '../data/cast'
 import { phases } from '../data/phases'
 import {
   roundtableSystemPrompt,
@@ -56,6 +57,10 @@ export type RoundtableOptions = {
   signal: AbortSignal
   userNotes: () => string[]
   emit: (event: RoundtableEvent) => void
+  /** Members taking part, in speaking order. */
+  participants?: AgentId[]
+  /** Member who opens and closes the discussion. */
+  host?: AgentId
 }
 
 export type RoundtableResult = {
@@ -63,7 +68,7 @@ export type RoundtableResult = {
   reason?: 'budget' | 'aborted'
 }
 
-const PARTICIPANTS: AgentId[] = ['claude', 'gpt', 'gemini']
+const FALLBACK_PARTICIPANTS: AgentId[] = ['claude', 'gpt', 'gemini']
 
 const ROUND_TITLES = phases.map((phase) => `${phase.round} · ${phase.title}`)
 
@@ -194,13 +199,15 @@ export function parseDeliverable(markdown: string, task: TaskSpec): Deliverable 
 
 function deriveBoardFromDeliverable(
   deliverable: Deliverable,
+  host: AgentId,
+  reviewer?: AgentId,
 ): WhiteboardItem[] {
   const items: WhiteboardItem[] = [
     {
       id: uid(),
       category: '决策',
       text: clip(deliverable.summary, 90),
-      author: 'claude',
+      author: host,
       time: time(),
     },
   ]
@@ -217,7 +224,7 @@ function deriveBoardFromDeliverable(
         id: uid(),
         category: '待办',
         text: clip(first, 90),
-        author: 'gemini',
+        author: reviewer ?? host,
         time: time(),
       })
     }
@@ -227,10 +234,8 @@ function deriveBoardFromDeliverable(
 
 function authorLabel(author: AuthorId | undefined): string {
   if (author === 'you') return '用户'
-  if (author === 'claude') return 'Claude'
-  if (author === 'gpt') return 'GPT'
-  if (author === 'gemini') return 'Gemini'
-  return '成员'
+  if (!author) return '成员'
+  return getAgent(author).name
 }
 
 /** System prompt for a post-delivery follow-up question. */
@@ -300,6 +305,16 @@ export async function runRoundtable(
   options: RoundtableOptions,
 ): Promise<RoundtableResult> {
   const { task, configs, signal, userNotes, emit } = options
+  const participants =
+    options.participants && options.participants.length > 0
+      ? options.participants
+      : FALLBACK_PARTICIPANTS
+  const host =
+    options.host && participants.includes(options.host)
+      ? options.host
+      : participants[0]
+  const roster = participants.map((id) => getAgent(id).name)
+  const hostName = getAgent(host).name
   const budget = Math.max(2000, Math.floor(task.budgetTokens))
   let usedTokens = 0
 
@@ -335,10 +350,14 @@ export async function runRoundtable(
     try {
       await streamProvider(agent, {
         config,
-        system: roundtableSystemPrompt(agent, {
-          title: ROUND_TITLES[roundIndex],
-          instruction: ROUND_INSTRUCTIONS[roundIndex],
-        }),
+        system: roundtableSystemPrompt(
+          agent,
+          {
+            title: ROUND_TITLES[roundIndex],
+            instruction: ROUND_INSTRUCTIONS[roundIndex],
+          },
+          roster,
+        ),
         messages: [{ role: 'user', content: prompt }],
         signal,
         maxTokens: Math.max(
@@ -391,7 +410,7 @@ export async function runRoundtable(
     })
 
     if (!text.trim()) {
-      throw new Error(`${agent === 'claude' ? 'Claude' : agent === 'gpt' ? 'GPT' : 'Gemini'} 没有返回内容。`)
+      throw new Error(`${getAgent(agent).name} 没有返回内容。`)
     }
     lastSpeaker = agent
     return { text, usage }
@@ -401,10 +420,10 @@ export async function runRoundtable(
   emit(phaseEvent(0))
   emit({
     type: 'conductor',
-    text: '主持人 Claude 接管：先对齐目标和约束，再开始分工。',
+    text: `主持人 ${hostName} 接管：先对齐目标和约束，再开始分工。`,
   })
   const planResult = await speak(
-    'claude',
+    host,
     0,
     [taskBlock(task), notesBlock(userNotes()), '请开始第 1 轮：澄清与计划。'].join('\n\n'),
   )
@@ -420,9 +439,9 @@ export async function runRoundtable(
   emit(phaseEvent(1))
   emit({
     type: 'conductor',
-    text: '进入独立初稿：三位成员依次起草，互不可见，避免互相锚定。',
+    text: `进入独立初稿：${participants.length} 位成员依次起草，互不可见，避免互相锚定。`,
   })
-  for (const agent of PARTICIPANTS) {
+  for (const agent of participants) {
     if (aborted()) return { status: 'stopped', reason: 'aborted' }
     if (exhausted()) return { status: 'stopped', reason: 'budget' }
     const result = await speak(
@@ -445,10 +464,13 @@ export async function runRoundtable(
     type: 'conductor',
     text: '进入交叉评审：每人挑出最重要的三个问题。',
   })
-  const draftBlock = PARTICIPANTS.map(
-    (agent) => `【${agent.toUpperCase()}】\n${clip(drafts[agent] ?? '', 1400)}`,
-  ).join('\n\n')
-  for (const agent of PARTICIPANTS) {
+  const draftBlock = participants
+    .map(
+      (agent) =>
+        `【${getAgent(agent).name}】\n${clip(drafts[agent] ?? '', 1400)}`,
+    )
+    .join('\n\n')
+  for (const agent of participants) {
     if (aborted()) return { status: 'stopped', reason: 'aborted' }
     if (exhausted()) return { status: 'stopped', reason: 'budget' }
     const result = await speak(
@@ -466,7 +488,7 @@ export async function runRoundtable(
     reviews[agent] = result.text
   }
 
-  const questioner = PARTICIPANTS.find((agent) =>
+  const questioner = participants.find((agent) =>
     /不同意|反对|分歧|不成立|风险/.test(reviews[agent] ?? ''),
   )
   if (questioner) {
@@ -492,15 +514,18 @@ export async function runRoundtable(
   emit(phaseEvent(3))
   emit({
     type: 'conductor',
-    text: '进入收敛：主持人汇总分歧，输出可导出的交付物。',
+    text: `进入收敛：主持人 ${hostName} 汇总分歧，输出可导出的交付物。`,
   })
   if (aborted()) return { status: 'stopped', reason: 'aborted' }
   if (exhausted()) return { status: 'stopped', reason: 'budget' }
-  const reviewBlock = PARTICIPANTS.map(
-    (agent) => `【${agent.toUpperCase()} 的评审】\n${clip(reviews[agent] ?? '', 900)}`,
-  ).join('\n\n')
+  const reviewBlock = participants
+    .map(
+      (agent) =>
+        `【${getAgent(agent).name} 的评审】\n${clip(reviews[agent] ?? '', 900)}`,
+    )
+    .join('\n\n')
   const finalResult = await speak(
-    'claude',
+    host,
     3,
     [
       taskBlock(task),
@@ -516,7 +541,8 @@ export async function runRoundtable(
   }
 
   const deliverable = parseDeliverable(finalResult.text, task)
-  for (const item of deriveBoardFromDeliverable(deliverable)) {
+  const reviewer = participants.find((agent) => agent !== host)
+  for (const item of deriveBoardFromDeliverable(deliverable, host, reviewer)) {
     emit({ type: 'whiteboard', item })
   }
   emit({ type: 'deliverable', deliverable })

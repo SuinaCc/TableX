@@ -1,5 +1,3 @@
-import type { AgentId } from '../../types'
-
 /** Wire protocol used to talk to the endpoint. */
 export type Protocol = 'anthropic' | 'openai' | 'gemini'
 
@@ -23,12 +21,12 @@ export type ProviderConfig = {
   secretId?: string
 }
 
-/** A saved model configuration in the settings model library. */
+/** A saved model; every entry is also a roundtable member. */
 export type ModelEntry = {
-  /** Stable id; also the credential-vault entry for custom models. */
+  /** Stable id; also the credential-vault entry. */
   id: string
-  /** Member that uses this model, or null when it is not in use. */
-  agent: AgentId | null
+  /** Member display name shown in the sidebar and roundtable. */
+  name: string
   apiKey: string
   model: string
   baseUrl: string
@@ -40,7 +38,7 @@ export type ModelEntry = {
   keyHint?: string
 }
 
-export type ProviderConfigs = Record<AgentId, ProviderConfig>
+export type ProviderConfigs = Record<string, ProviderConfig>
 
 export type ChatTurn = {
   role: 'user' | 'assistant'

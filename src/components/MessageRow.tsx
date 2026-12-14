@@ -1,6 +1,6 @@
 import { Copy, CornerUpLeft } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { agents, getAuthor } from '../data/cast'
+import { getAgent, getAuthor } from '../data/cast'
 import { t } from '../i18n/zh'
 import type { TokenUsage } from '../services/providers'
 import { useAppStore } from '../stores/useAppStore'
@@ -37,7 +37,7 @@ export function MessageRow({
   const author = message.author ?? 'you'
   const isYou = author === 'you'
   const profile = getAuthor(author)
-  const agent = author === 'you' ? null : agents[author]
+  const agent = author === 'you' ? null : getAgent(author)
 
   const handleCopy = async (): Promise<void> => {
     const ok = await copyText(message.text ?? '')

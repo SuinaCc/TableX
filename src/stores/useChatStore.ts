@@ -26,13 +26,13 @@ export type PrivateChatMessage = {
   usage?: TokenUsage
 }
 
-type Conversations = Record<AgentId, PrivateChatMessage[]>
+type Conversations = Record<string, PrivateChatMessage[]>
 
 type SendResult = 'sent' | 'empty' | 'busy' | 'no-key'
 
 type ChatState = {
   conversations: Conversations
-  streaming: Record<AgentId, boolean>
+  streaming: Record<string, boolean>
   hydrate: () => Promise<void>
   send: (agent: AgentId, text: string) => Promise<SendResult>
   retry: (agent: AgentId) => Promise<void>
@@ -61,7 +61,7 @@ function uid(): string {
 }
 
 function emptyConversations(): Conversations {
-  return { claude: [], gpt: [], gemini: [] }
+  return {}
 }
 
 function isMessage(value: unknown): value is PrivateChatMessage {
@@ -69,7 +69,8 @@ function isMessage(value: unknown): value is PrivateChatMessage {
   const message = value as Partial<PrivateChatMessage>
   return (
     typeof message.id === 'string' &&
-    (message.author === 'you' || message.author === 'claude' || message.author === 'gpt' || message.author === 'gemini') &&
+    typeof message.author === 'string' &&
+    message.author.trim().length > 0 &&
     typeof message.text === 'string' &&
     typeof message.time === 'string'
   )
@@ -81,15 +82,16 @@ function loadConversations(): Conversations {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return empty
-    const parsed = JSON.parse(raw) as { conversations?: Partial<Record<AgentId, unknown>> }
+    const parsed = JSON.parse(raw) as { conversations?: Record<string, unknown> }
     const stored = parsed.conversations
     if (!stored) return empty
     const next = emptyConversations()
-    for (const agent of Object.keys(next) as AgentId[]) {
-      const messages = Array.isArray(stored[agent]) ? stored[agent] : []
-      next[agent] = messages
+    for (const [agent, value] of Object.entries(stored)) {
+      if (!Array.isArray(value)) continue
+      const messages = value
         .filter(isMessage)
         .map((message) => ({ ...message, status: undefined }))
+      if (messages.length > 0) next[agent] = messages
     }
     return next
   } catch {
@@ -119,9 +121,9 @@ function toPrivateMessage(message: StoredChatMessage): PrivateChatMessage | null
 }
 
 function compactConversations(conversations: Conversations): Conversations {
-  const compact = {} as Conversations
-  for (const agent of Object.keys(conversations) as AgentId[]) {
-    compact[agent] = conversations[agent]
+  const compact: Conversations = {}
+  for (const [agent, thread] of Object.entries(conversations)) {
+    compact[agent] = thread
       .filter((message) => message.status !== 'streaming')
       .map((message) => ({
         ...message,
@@ -132,21 +134,20 @@ function compactConversations(conversations: Conversations): Conversations {
 }
 
 /** Chats written by the browser build before SQLite existed. */
-function legacyStoredChats(): Partial<Record<AgentId, PrivateChatMessage[]>> {
+function legacyStoredChats(): Record<string, PrivateChatMessage[]> {
   if (typeof window === 'undefined') return {}
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as {
-      conversations?: Partial<Record<AgentId, unknown>>
+      conversations?: Record<string, unknown>
     }
     const stored = parsed.conversations
     if (!stored) return {}
-    const result: Partial<Record<AgentId, PrivateChatMessage[]>> = {}
-    for (const agent of ['claude', 'gpt', 'gemini'] as AgentId[]) {
-      const messages = stored[agent]
-      if (!Array.isArray(messages)) continue
-      const valid = messages
+    const result: Record<string, PrivateChatMessage[]> = {}
+    for (const [agent, value] of Object.entries(stored)) {
+      if (!Array.isArray(value)) continue
+      const valid = value
         .filter(isMessage)
         .map((message) => ({
           ...message,
@@ -164,7 +165,10 @@ function persist(agent: AgentId, conversations: Conversations): void {
   if (typeof window === 'undefined') return
   if (isTauriRuntime()) {
     if (!hydrated) return
-    void saveStoredChat(agent, compactMessages(conversations[agent])).catch(() => {
+    void saveStoredChat(
+      agent,
+      compactMessages(conversations[agent] ?? []),
+    ).catch(() => {
       // Storage is best-effort; the conversation still lives in memory.
     })
     return
@@ -187,7 +191,7 @@ function patchMessage(
 ): Conversations {
   return {
     ...conversations,
-    [agent]: conversations[agent].map((message) =>
+    [agent]: (conversations[agent] ?? []).map((message) =>
       message.id === messageId ? { ...message, ...patch } : message,
     ),
   }
@@ -200,7 +204,9 @@ function removeMessage(
 ): Conversations {
   return {
     ...conversations,
-    [agent]: conversations[agent].filter((message) => message.id !== messageId),
+    [agent]: (conversations[agent] ?? []).filter(
+      (message) => message.id !== messageId,
+    ),
   }
 }
 
@@ -251,11 +257,7 @@ function friendlyError(error: unknown): string {
   return '请求失败，请稍后重试。'
 }
 
-const initialStreaming: Record<AgentId, boolean> = {
-  claude: false,
-  gpt: false,
-  gemini: false,
-}
+const initialStreaming: Record<string, boolean> = {}
 
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: loadConversations(),
@@ -270,8 +272,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         const disk = await loadStoredChats()
         const next = { ...get().conversations }
-        for (const agent of Object.keys(next) as AgentId[]) {
-          const stored = disk[agent]
+        for (const [agent, stored] of Object.entries(disk)) {
           const valid = Array.isArray(stored)
             ? stored
                 .map(toPrivateMessage)
@@ -279,15 +280,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
             : []
           if (valid.length) {
             next[agent] = valid
-            continue
           }
-          const legacyMessages = legacy[agent]
-          if (legacyMessages?.length) {
-            next[agent] = legacyMessages
-            void saveStoredChat(agent, compactMessages(legacyMessages)).catch(() => {
-              // The next persist will retry the migration.
-            })
-          }
+        }
+        for (const [agent, legacyMessages] of Object.entries(legacy)) {
+          if (next[agent]?.length) continue
+          next[agent] = legacyMessages
+          void saveStoredChat(agent, compactMessages(legacyMessages)).catch(() => {
+            // The next persist will retry the migration.
+          })
         }
         set({ conversations: next })
         try {
@@ -314,7 +314,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const config = useProviderStore.getState().configs[agent]
     if (!isConfigured(config)) return 'no-key'
 
-    const before = get().conversations[agent]
+    const before = get().conversations[agent] ?? []
     const userMessage: PrivateChatMessage = {
       id: uid(),
       author: 'you',
@@ -353,7 +353,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => ({
       conversations: {
         ...state.conversations,
-        [agent]: [...state.conversations[agent], userMessage, assistantMessage],
+        [agent]: [...(state.conversations[agent] ?? []), userMessage, assistantMessage],
       },
       streaming: { ...state.streaming, [agent]: true },
     }))
@@ -370,7 +370,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       pendingText = ''
       set((state) => ({
         conversations: patchMessage(state.conversations, agent, assistantId, {
-          text: (state.conversations[agent].find((message) => message.id === assistantId)?.text ?? '') + chunk,
+          text: (state.conversations[agent]?.find((message) => message.id === assistantId)?.text ?? '') + chunk,
         }),
       }))
     }
@@ -422,7 +422,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       flush()
 
-      const current = get().conversations[agent].find(
+      const current = get().conversations[agent]?.find(
         (message) => message.id === assistantId,
       )
       if (!current?.text.trim()) {
@@ -451,7 +451,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (controller.signal.aborted) {
         if (timedOut) {
           set((state) => {
-            const current = state.conversations[agent].find(
+            const current = state.conversations[agent]?.find(
               (message) => message.id === assistantId,
             )
             return {
@@ -470,7 +470,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           })
         } else {
           set((state) => {
-            const current = state.conversations[agent].find(
+            const current = state.conversations[agent]?.find(
               (message) => message.id === assistantId,
             )
             const conversations = current?.text.trim()
@@ -517,7 +517,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (get().streaming[agent]) return
     if (!hydrated) await get().hydrate()
     const conversations = get().conversations
-    const messages = conversations[agent]
+    const messages = conversations[agent] ?? []
     let lastUser = -1
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index].author === 'you') {

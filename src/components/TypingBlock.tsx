@@ -1,4 +1,4 @@
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { useAppStore } from '../stores/useAppStore'
 import type { AgentId } from '../types'
 import { Avatar } from './Avatar'
@@ -7,7 +7,7 @@ import { MentionChip } from './MentionChip'
 export function TypingBlock({ ids }: { ids: AgentId[] }) {
   const typingReply = useAppStore((state) => state.typingReply)
   if (ids.length === 0) return null
-  const single = ids.length === 1 ? agents[ids[0]] : null
+  const single = ids.length === 1 ? getAgent(ids[0]) : null
 
   return (
     <div className="typing-block">

@@ -8,7 +8,7 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { isTauriRuntime } from '../services/platform'
 import { useAppStore } from '../stores/useAppStore'
@@ -51,7 +51,7 @@ export function TitleBar() {
   const crumb =
     view.kind === 'room'
       ? `圆桌 / ${rooms.find((room) => room.id === view.id)?.title ?? '圆桌'}`
-      : `私聊 / ${agents[view.agentId].name}`
+      : `私聊 / ${getAgent(view.agentId).name}`
 
   return (
     <header className="titlebar" data-tauri-drag-region>

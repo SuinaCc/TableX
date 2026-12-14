@@ -22,9 +22,10 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { agents, participantIds } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
+import { useProviderStore } from '../stores/useProviderStore'
 import type { ThemeMode } from '../types'
 import { copyText, deliverableToMarkdown, downloadMarkdown } from '../utils/files'
 
@@ -64,6 +65,7 @@ export function CommandPalette() {
   const theme = useAppStore((state) => state.theme)
   const runStatus = useAppStore((state) => state.runStatus)
   const runDeliverable = useAppStore((state) => state.runDeliverable)
+  const models = useProviderStore((state) => state.models)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -197,19 +199,15 @@ export function CommandPalette() {
     }
 
     if (inRoom) {
-      for (const id of participantIds) {
+      for (const entry of models) {
+        const member = getAgent(entry.id)
         list.push({
-          id: `chat.${id}`,
+          id: `chat.${entry.id}`,
           group: 'chat',
-          label:
-            id === 'claude'
-              ? t('palette.chat.claude')
-              : id === 'gpt'
-                ? t('palette.chat.gpt')
-                : t('palette.chat.gemini'),
-          keywords: `private chat ${agents[id].name} 私聊`,
+          label: `私聊 ${member.name}`,
+          keywords: `private chat ${member.name} 私聊`,
           Icon: MessageCircle,
-          run: () => store.setView({ kind: 'private', agentId: id }),
+          run: () => store.setView({ kind: 'private', agentId: entry.id }),
         })
       }
     } else {
@@ -251,6 +249,7 @@ export function CommandPalette() {
     theme,
     runStatus,
     runDeliverable,
+    models,
   ])
 
   const filtered = useMemo(() => {

@@ -4338,6 +4338,241 @@
   opacity: 0.4;
 }
 
+.provider-webchat.is-ready {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--success) 40%, var(--stroke));
+  background: color-mix(in srgb, var(--success) 6%, transparent);
+}
+
+.webchat-login {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent);
+  transition:
+    filter 0.15s var(--ease-out),
+    box-shadow 0.15s var(--ease-out),
+    transform 0.15s var(--ease-out),
+    background 0.15s var(--ease-out);
+}
+
+.webchat-login:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.webchat-login:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.webchat-login:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.webchat-login.is-ready {
+  border-color: var(--success);
+  background: var(--success);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--success) 28%, transparent);
+}
+
+.provider-webchat-state {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 8.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-webchat-state.is-ready {
+  color: color-mix(in srgb, var(--success) 75%, var(--text));
+}
+
+/* ---------- Select ---------- */
+
+.select {
+  display: flex;
+  min-width: 0;
+}
+
+.select-trigger {
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 9px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  outline: 0;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  text-align: left;
+  transition:
+    border-color 0.16s var(--ease-out),
+    box-shadow 0.16s var(--ease-out),
+    background 0.16s var(--ease-out);
+}
+
+.select-trigger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.select-trigger[aria-expanded="true"],
+.select-trigger:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.select-trigger:disabled {
+  opacity: 0.5;
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-value.is-empty {
+  color: var(--text-3);
+}
+
+.select-caret {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  transition: transform 0.16s var(--ease-out);
+}
+
+.select.is-open .select-caret {
+  transform: rotate(180deg);
+}
+
+.select-pop {
+  position: fixed;
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 var(--highlight);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+}
+
+:root[data-transparency="reduced"] .select-pop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.select-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-option.is-active {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.select-option.is-selected {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.select-option svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Startup & updates ---------- */
+
+.update-repo-input {
+  width: 190px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 7px;
+  outline: 0;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  transition:
+    border-color 0.16s var(--ease-out),
+    box-shadow 0.16s var(--ease-out);
+}
+
+.update-repo-input::placeholder {
+  color: var(--text-3);
+  font-family: var(--font-sans);
+}
+
+.update-repo-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.update-button {
+  min-height: 26px;
+  font-size: 9.5px;
+}
+
+.update-state {
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.update-state.is-new {
+  color: var(--accent);
+}
+
 @media (max-width: 620px) {
   .provider-field-row {
     grid-template-columns: 1fr;

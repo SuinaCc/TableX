@@ -1,6 +1,7 @@
 mod keychain;
 mod providers;
 mod storage;
+mod system;
 mod webchat;
 
 use std::collections::HashMap;
@@ -280,7 +281,11 @@ pub fn run() {
             webchat::web_chat_status,
             webchat::web_chat_probe,
             webchat::web_chat_ask,
-            webchat::stop_web_chat
+            webchat::stop_web_chat,
+            system::autostart_status,
+            system::set_autostart,
+            system::check_update,
+            system::open_external
         ])
         .run(tauri::generate_context!())
         .expect("error while running TableX");

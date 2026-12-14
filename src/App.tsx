@@ -30,6 +30,8 @@ export default function App() {
       void useChatStore.getState().hydrate()
     }
     void useUsageStore.getState().refresh()
+    void useAppStore.getState().loadAutoStart()
+    void useAppStore.getState().autoCheckUpdates()
     void (async () => {
       await useAppStore.getState().hydrateRooms()
       await useAppStore.getState().hydrateRoom()

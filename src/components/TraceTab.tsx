@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
@@ -130,10 +130,10 @@ export function TraceTab() {
     }
     if (message.kind === 'activity' && message.activity) {
       const activity = message.activity
-      const agent = agents[activity.agent]
+      const agent = getAgent(activity.agent)
       const Icon = activityIcon[activity.kind]
       if (activity.kind === 'handoff' && activity.to) {
-        const target = agents[activity.to]
+        const target = getAgent(activity.to)
         return {
           id: message.id,
           Icon,
@@ -198,7 +198,7 @@ export function TraceTab() {
     if (message.kind === 'message' && message.text) {
       const author = message.author ?? 'you'
       const you = author === 'you'
-      const agent = you ? null : agents[author]
+      const agent = you ? null : getAgent(author)
       return {
         id: message.id,
         Icon: you ? User : MessagesSquare,

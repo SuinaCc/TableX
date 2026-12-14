@@ -9,7 +9,6 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { privateChats } from '../data/rooms'
 import { t } from '../i18n/zh'
 import {
   modelCount,
@@ -18,6 +17,7 @@ import {
 } from '../services/usage'
 import { useAppStore } from '../stores/useAppStore'
 import { useChatStore } from '../stores/useChatStore'
+import { useProviderStore } from '../stores/useProviderStore'
 import { useUsageStore } from '../stores/useUsageStore'
 import type { RoomEntry, RoomSummary, RoomTemplate, RunStatus } from '../types'
 import { Avatar } from './Avatar'
@@ -173,6 +173,7 @@ export function Sidebar() {
   const rooms = useAppStore((state) => state.rooms)
   const openCreateRoom = useAppStore((state) => state.openCreateRoom)
   const conversations = useChatStore((state) => state.conversations)
+  const models = useProviderStore((state) => state.models)
   const usage = useUsageStore((state) => state.summary)
   const monthlyBudgetCny = useAppStore((state) => state.monthlyBudgetCny)
   const monthCost = totalCostCny(usage.month)
@@ -198,9 +199,16 @@ export function Sidebar() {
     setOverId(null)
   }
 
-  const livePrivateChats = privateChats.map((chat) => {
-    if (!chat.agentId) return chat
-    const thread = conversations[chat.agentId]
+  const livePrivateChats: RoomSummary[] = models.map((entry) => {
+    const chat: RoomSummary = {
+      id: `private-${entry.id}`,
+      kind: 'private',
+      title: entry.name,
+      subtitle: entry.model || '尚未开始对话',
+      time: '',
+      agentId: entry.id,
+    }
+    const thread = conversations[entry.id]
     const last = thread?.[thread.length - 1]
     if (!last) return chat
     const preview =

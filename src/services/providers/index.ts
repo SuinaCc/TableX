@@ -5,7 +5,7 @@ import { streamAnthropic } from './anthropic'
 import { withProviderGate } from './gate'
 import { streamGemini } from './gemini'
 import { streamOpenAI } from './openai'
-import { allowsKeyless } from './presets'
+import { allowsKeyless, webChatSiteForPreset } from './presets'
 import {
   ProviderError,
   type Protocol,
@@ -42,7 +42,11 @@ export async function streamProvider(
       if (!isTauriRuntime()) {
         throw new ProviderError('网页版聊天仅在桌面端可用。')
       }
-      return streamViaWebChat(provider, request)
+      const site = webChatSiteForPreset(request.config.preset)
+      if (!site) {
+        throw new ProviderError('这个服务商不支持网页版聊天。')
+      }
+      return streamViaWebChat(site, request)
     }
     if (isTauriRuntime()) return streamViaTauri(provider, request)
     const protocol = protocolOf(request.config)

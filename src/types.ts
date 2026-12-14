@@ -1,4 +1,5 @@
-export type AgentId = 'claude' | 'gpt' | 'gemini'
+/** Member id. Built-ins use `claude` / `gpt` / `gemini`; added models use `m-*`. */
+export type AgentId = string
 export type AuthorId = AgentId | 'you'
 export type MentionTarget = AuthorId | 'all'
 

@@ -5,10 +5,9 @@ import {
   RotateCcw,
   Settings2,
   Square,
-  UserPlus,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { agents } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { isConfigured } from '../services/providers'
 import { useAppStore } from '../stores/useAppStore'
@@ -19,10 +18,12 @@ import { Avatar } from './Avatar'
 import { MessageRow } from './MessageRow'
 
 function PrivateChatInner({ agentId }: { agentId: AgentId }) {
-  const agent = agents[agentId]
+  const agent = getAgent(agentId)
   const config = useProviderStore((state) => state.configs[agentId])
-  const messages = useChatStore((state) => state.conversations[agentId])
-  const streaming = useChatStore((state) => state.streaming[agentId])
+  const messages = useChatStore(
+    (state) => state.conversations[agentId] ?? [],
+  )
+  const streaming = useChatStore((state) => Boolean(state.streaming[agentId]))
   const send = useChatStore((state) => state.send)
   const retry = useChatStore((state) => state.retry)
   const stop = useChatStore((state) => state.stop)
@@ -95,16 +96,16 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
               {configured ? (
                 <span className="private-live">
                   <span className="private-live-dot" />
-                  {config.mode === 'web'
+                  {config?.mode === 'web'
                     ? t('private.webBadge')
                     : t('private.connected')}
                 </span>
               ) : null}
             </div>
             <p>
-              {config.mode === 'web'
+              {config?.mode === 'web'
                 ? t('private.webBadge')
-                : config.model || agent.model}{' '}
+                : config?.model || agent.model}{' '}
               · {agent.role}
             </p>
           </div>
@@ -118,14 +119,6 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
             aria-label={t('private.settings')}
           >
             <Settings2 size={15} />
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => showToast(t('toast.pullToRoom'))}
-          >
-            <UserPlus size={14} />
-            {t('private.pull')}
           </button>
         </div>
       </header>
@@ -168,7 +161,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
               streaming={message.status === 'streaming'}
               error={message.status === 'error'}
               modelLabel={
-                config.mode === 'web' ? t('private.webBadge') : config.model
+                config?.mode === 'web' ? t('private.webBadge') : config?.model
               }
               usage={message.usage}
             />
@@ -219,9 +212,15 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
             <span className="spacer" />
             <span
               className="private-model-chip"
-              title={config.mode === 'web' ? t('private.webBadge') : config.model}
+              title={
+                config?.mode === 'web'
+                  ? t('private.webBadge')
+                  : config?.model
+              }
             >
-              {config.mode === 'web' ? t('private.webBadge') : config.model}
+              {config?.mode === 'web'
+                ? t('private.webBadge')
+                : config?.model}
             </span>
             {streaming ? (
               <button

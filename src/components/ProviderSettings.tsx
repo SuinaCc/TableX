@@ -1,10 +1,10 @@
 import {
   AlertCircle,
-  Boxes,
   CheckCircle2,
   ChevronDown,
   Globe2,
   Loader2,
+  LogIn,
   PlugZap,
   Plus,
   ShieldAlert,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { agents, participantIds } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { isTauriRuntime } from '../services/platform'
 import {
@@ -22,26 +22,25 @@ import {
   openWebChatWindow,
   presetById,
   presetForConfig,
-  presetSupportsWebChat,
   probeWebChat,
   providerPresets,
   testConnection,
+  webChatSiteForPreset,
   webChatStatus,
   CUSTOM_PRESET_ID,
+  type WebChatProbe,
+  type WebChatSite,
 } from '../services/providers'
-import type {
-  ModelEntry,
-  Protocol,
-} from '../services/providers/types'
+import type { ModelEntry, Protocol } from '../services/providers/types'
 import { useAppStore } from '../stores/useAppStore'
 import { useProviderStore } from '../stores/useProviderStore'
-import type { AgentId } from '../types'
 import { Avatar } from './Avatar'
+import { Select } from './Select'
 import { Switch } from './Switch'
 
 type Draft = {
   id: string
-  agent: AgentId | null
+  name: string
   apiKey: string
   model: string
   baseUrl: string
@@ -59,6 +58,14 @@ const PROTOCOL_OPTIONS: Array<{ value: Protocol; label: string }> = [
   { value: 'gemini', label: 'Gemini' },
 ]
 
+const WEB_SITES: WebChatSite[] = ['claude', 'gpt', 'gemini']
+
+const WEB_SITE_LABEL: Record<WebChatSite, string> = {
+  claude: 'Claude',
+  gpt: 'ChatGPT',
+  gemini: 'Gemini',
+}
+
 function newEntryId(): string {
   const cryptoObject = globalThis.crypto
   if (cryptoObject && typeof cryptoObject.randomUUID === 'function') {
@@ -71,7 +78,7 @@ function freshDraft(): Draft {
   const preset = presetById('deepseek') ?? providerPresets[0]
   return {
     id: newEntryId(),
-    agent: null,
+    name: preset.label,
     apiKey: '',
     model: preset.models[0] ?? '',
     baseUrl: preset.baseUrl,
@@ -91,11 +98,7 @@ function savedKeyHint(entry: ModelEntry | undefined): string {
 }
 
 function entryConfigured(entry: ModelEntry): boolean {
-  if (
-    entry.agent &&
-    presetSupportsWebChat(entry.agent, entry.preset) &&
-    entry.mode === 'web'
-  ) {
+  if (webChatSiteForPreset(entry.preset) && entry.mode === 'web') {
     return isTauriRuntime()
   }
   if (!entry.model.trim() || !entry.baseUrl.trim()) return false
@@ -107,7 +110,6 @@ export function ProviderSettings() {
   const models = useProviderStore((state) => state.models)
   const addModelEntry = useProviderStore((state) => state.addModelEntry)
   const updateModel = useProviderStore((state) => state.updateModel)
-  const assignModel = useProviderStore((state) => state.assignModel)
   const removeModelEntry = useProviderStore((state) => state.removeModel)
   const saveModelKey = useProviderStore((state) => state.saveModelKey)
   const clearModelKey = useProviderStore((state) => state.clearModelKey)
@@ -119,10 +121,14 @@ export function ProviderSettings() {
   const [feedback, setFeedback] = useState<Partial<Record<string, Feedback>>>({})
   const [testing, setTesting] = useState<string | null>(null)
   const [armedDelete, setArmedDelete] = useState<string | null>(null)
-  const [probing, setProbing] = useState<AgentId | null>(null)
-  const [webOpen, setWebOpen] = useState<Partial<Record<AgentId, boolean>>>({})
-  const [probeNote, setProbeNote] = useState<Partial<Record<AgentId, string>>>({})
-  const presetSelect = useRef<HTMLSelectElement | null>(null)
+  const [probing, setProbing] = useState<WebChatSite | null>(null)
+  const [webOpen, setWebOpen] = useState<Partial<Record<WebChatSite, boolean>>>(
+    {},
+  )
+  const [webProbe, setWebProbe] = useState<
+    Partial<Record<WebChatSite, WebChatProbe>>
+  >({})
+  const nameInput = useRef<HTMLInputElement | null>(null)
 
   const editingEntry =
     editing?.kind === 'model'
@@ -131,6 +137,7 @@ export function ProviderSettings() {
   const draftPreset = draft
     ? (presetById(draft.preset) ?? customPreset(draft.protocol))
     : null
+  const draftSite = draft ? webChatSiteForPreset(draft.preset) : null
   const presetChanged = Boolean(
     editingEntry &&
       draft &&
@@ -141,13 +148,13 @@ export function ProviderSettings() {
       !presetChanged &&
       (editingEntry.apiKey.trim() || editingEntry.hasKey),
   )
-  const webReady = Boolean(
-    draft?.agent && presetSupportsWebChat(draft.agent, draft.preset),
-  )
+  const siteOpen = Boolean(draftSite && webOpen[draftSite])
+  const siteProbe = draftSite ? webProbe[draftSite] : undefined
+  const siteReady = siteOpen && Boolean(siteProbe?.ready)
 
   useEffect(() => {
     if (editing?.kind !== 'new') return
-    const frame = requestAnimationFrame(() => presetSelect.current?.focus())
+    const frame = requestAnimationFrame(() => nameInput.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [editing])
 
@@ -156,22 +163,22 @@ export function ProviderSettings() {
     let cancelled = false
     const refresh = async (): Promise<void> => {
       const entries = await Promise.all(
-        participantIds.map(async (id) => {
+        WEB_SITES.map(async (site) => {
           try {
-            const status = await webChatStatus(id)
-            return [id, status.open] as const
+            const status = await webChatStatus(site)
+            return [site, status.open] as const
           } catch {
-            return [id, false] as const
+            return [site, false] as const
           }
         }),
       )
       if (cancelled) return
       setWebOpen((current) => {
         const next = Object.fromEntries(entries) as Partial<
-          Record<AgentId, boolean>
+          Record<WebChatSite, boolean>
         >
-        const same = participantIds.every(
-          (id) => Boolean(current[id]) === Boolean(next[id]),
+        const same = WEB_SITES.every(
+          (site) => Boolean(current[site]) === Boolean(next[site]),
         )
         return same ? current : next
       })
@@ -183,6 +190,33 @@ export function ProviderSettings() {
       window.clearInterval(timer)
     }
   }, [desktop])
+
+  useEffect(() => {
+    if (!desktop || !draftSite || !siteOpen) return
+    let cancelled = false
+    const run = async (): Promise<void> => {
+      try {
+        const result = await probeWebChat(draftSite)
+        if (cancelled) return
+        setWebProbe((current) => ({ ...current, [draftSite]: result }))
+      } catch {
+        // The window may be closing; the status poll clears the state.
+      }
+    }
+    void run()
+    const timer = window.setInterval(() => void run(), 3500)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [desktop, draftSite, siteOpen])
+
+  useEffect(() => {
+    if (!draftSite || siteOpen) return
+    setWebProbe((current) =>
+      current[draftSite] ? { ...current, [draftSite]: undefined } : current,
+    )
+  }, [draftSite, siteOpen])
 
   const closeEditor = (): void => {
     setEditing(null)
@@ -199,7 +233,7 @@ export function ProviderSettings() {
     setEditing({ kind: 'model', id: entry.id })
     setDraft({
       id: entry.id,
-      agent: entry.agent,
+      name: entry.name,
       apiKey: '',
       model: entry.model,
       baseUrl: entry.baseUrl,
@@ -233,30 +267,19 @@ export function ProviderSettings() {
     setDraft((current) => {
       if (!current) return current
       const custom = preset.id === CUSTOM_PRESET_ID
+      const previousLabel = presetById(current.preset)?.label ?? ''
+      const typedName = current.name.trim()
+      const name =
+        !typedName || typedName === previousLabel ? preset.label : current.name
       return {
         ...current,
+        name,
         preset: preset.id,
         protocol: custom ? current.protocol : preset.protocol,
         baseUrl: custom ? current.baseUrl : preset.baseUrl,
         model: custom ? current.model : (preset.models[0] ?? ''),
         extraModels: [],
-        mode: presetSupportsWebChat(current.agent, preset.id)
-          ? current.mode
-          : 'api',
-      }
-    })
-  }
-
-  const chooseAgent = (value: string): void => {
-    const agent = value === '' ? null : (value as AgentId)
-    setDraft((current) => {
-      if (!current) return current
-      return {
-        ...current,
-        agent,
-        mode: presetSupportsWebChat(agent, current.preset)
-          ? current.mode
-          : 'api',
+        mode: webChatSiteForPreset(preset.id) ? current.mode : 'api',
       }
     })
   }
@@ -331,20 +354,22 @@ export function ProviderSettings() {
       preset: draft.preset,
       baseUrl: target.baseUrl,
     })
-    if (!nextKey && !currentSavedKey && !keyless) {
+    const webReadyHere = Boolean(
+      webChatSiteForPreset(draft.preset) && draft.mode === 'web',
+    )
+    if (!webReadyHere && !nextKey && !currentSavedKey && !keyless) {
       setNote(draft.id, { tone: 'error', text: t('providers.required') })
       return
     }
 
-    const webReadyHere = Boolean(
-      draft.agent && presetSupportsWebChat(draft.agent, draft.preset),
-    )
-    const mode = webReadyHere && draft.mode === 'web' ? 'web' : 'api'
+    const mode = webReadyHere ? 'web' : 'api'
     const extraModels = [...new Set(draft.extraModels.map((item) => item.trim()))]
       .filter(Boolean)
       .slice(0, 50)
     const keepKey = currentSavedKey && !nextKey
+    const name = draft.name.trim() || target.preset.label
     const fields = {
+      name,
       apiKey: desktop ? '' : nextKey,
       model: target.model,
       baseUrl: target.baseUrl,
@@ -360,7 +385,6 @@ export function ProviderSettings() {
       if (editing.kind === 'new') {
         addModelEntry({
           id: draft.id,
-          agent: draft.agent,
           ...fields,
         })
         setEditing({ kind: 'model', id: draft.id })
@@ -368,10 +392,10 @@ export function ProviderSettings() {
         updateModel(editing.id, fields)
       }
       if (nextKey) await saveModelKey(draft.id, nextKey)
-      if (draft.agent) assignModel(draft.id, draft.agent)
 
       setDraft({
         ...draft,
+        name,
         apiKey: '',
         model: target.model,
         baseUrl: target.baseUrl,
@@ -432,7 +456,7 @@ export function ProviderSettings() {
 
   const remove = async (): Promise<void> => {
     if (!draft || !editing || editing.kind !== 'model') return
-    if (editingEntry?.agent) return
+    if (models.length <= 1) return
     if (armedDelete !== draft.id) {
       setArmedDelete(draft.id)
       return
@@ -444,7 +468,7 @@ export function ProviderSettings() {
         showToast(t('providers.deleted'))
         return
       }
-      setNote(draft.id, { tone: 'error', text: t('providers.deleteHint') })
+      setNote(draft.id, { tone: 'error', text: t('providers.deleteLast') })
     } catch (error) {
       setNote(draft.id, {
         tone: 'error',
@@ -453,33 +477,37 @@ export function ProviderSettings() {
     }
   }
 
-  const toggleWebWindow = async (agentId: AgentId): Promise<void> => {
+  const probeOnce = async (site: WebChatSite): Promise<void> => {
+    setProbing(site)
     try {
-      if (webOpen[agentId]) {
-        await closeWebChatWindow(agentId)
-        setWebOpen((current) => ({ ...current, [agentId]: false }))
-      } else {
-        await openWebChatWindow(agentId)
-        setWebOpen((current) => ({ ...current, [agentId]: true }))
-      }
+      const result = await probeWebChat(site)
+      setWebOpen((current) => ({ ...current, [site]: result.open }))
+      setWebProbe((current) => ({ ...current, [site]: result }))
+      showToast(result.hint)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error))
+    } finally {
+      setProbing(null)
+    }
+  }
+
+  const loginSite = async (site: WebChatSite): Promise<void> => {
+    try {
+      await openWebChatWindow(site)
+      setWebOpen((current) => ({ ...current, [site]: true }))
+      await probeOnce(site)
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error))
     }
   }
 
-  const probe = async (agentId: AgentId): Promise<void> => {
-    setProbing(agentId)
+  const closeSite = async (site: WebChatSite): Promise<void> => {
     try {
-      const result = await probeWebChat(agentId)
-      setWebOpen((current) => ({ ...current, [agentId]: result.open }))
-      setProbeNote((current) => ({ ...current, [agentId]: result.hint }))
-      showToast(result.hint)
+      await closeWebChatWindow(site)
+      setWebOpen((current) => ({ ...current, [site]: false }))
+      setWebProbe((current) => ({ ...current, [site]: undefined }))
     } catch (error) {
-      const text = error instanceof Error ? error.message : String(error)
-      setProbeNote((current) => ({ ...current, [agentId]: text }))
-      showToast(text)
-    } finally {
-      setProbing(null)
+      showToast(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -494,72 +522,59 @@ export function ProviderSettings() {
     )
     const note = feedback[draft.id]
     const keyText = savedKey ? savedKeyHint(editingEntry) : ''
-    const memberHint = draft.agent
-      ? `${agents[draft.agent].name} · ${t('providers.inUse')}`
-      : t('providers.memberHint')
+    const siteLabel = draftSite ? WEB_SITE_LABEL[draftSite] : ''
+    const loginLabel = siteReady
+      ? t('providers.webLoggedIn')
+      : siteOpen
+        ? t('providers.webContinue')
+        : t('providers.webLoginOpen')
 
     return (
       <div className="provider-form-inner">
         <div className="provider-field-row">
-          <label className="provider-field">
+          <div className="provider-field">
+            <span className="provider-field-label">{t('providers.name')}</span>
+            <input
+              ref={nameInput}
+              type="text"
+              value={draft.name}
+              placeholder={selectedPreset.label}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => patchDraft({ name: event.target.value })}
+            />
+          </div>
+          <div className="provider-field">
             <span className="provider-field-label">
               {t('providers.preset')}
             </span>
-            <select
-              ref={editing?.kind === 'new' ? presetSelect : undefined}
+            <Select
               value={draft.preset}
-              onChange={(event) => choosePreset(event.target.value)}
-            >
-              {providerPresets.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+              options={providerPresets.map((item) => ({
+                value: item.id,
+                label: item.label,
+              }))}
+              onChange={choosePreset}
+              label={t('providers.preset')}
+            />
             <span className="provider-field-hint">
               {selectedPreset.help}
             </span>
-          </label>
-
-          <label className="provider-field">
-            <span className="provider-field-label">
-              {t('providers.member')}
-            </span>
-            <select
-              value={draft.agent ?? ''}
-              onChange={(event) => chooseAgent(event.target.value)}
-            >
-              {editingEntry?.agent ? null : (
-                <option value="">{t('providers.unassigned')}</option>
-              )}
-              {participantIds.map((id) => (
-                <option key={id} value={id}>
-                  {agents[id].name}
-                </option>
-              ))}
-            </select>
-            <span className="provider-field-hint">{memberHint}</span>
-          </label>
+          </div>
         </div>
 
         {custom ? (
-          <label className="provider-field">
+          <div className="provider-field">
             <span className="provider-field-label">
               {t('providers.protocol')}
             </span>
-            <select
+            <Select
               value={draft.protocol}
-              onChange={(event) =>
-                patchDraft({ protocol: event.target.value as Protocol })
-              }
-            >
-              {PROTOCOL_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={PROTOCOL_OPTIONS}
+              onChange={(value) => patchDraft({ protocol: value as Protocol })}
+              label={t('providers.protocol')}
+            />
+          </div>
         ) : null}
 
         <div className="provider-field-row">
@@ -604,11 +619,11 @@ export function ProviderSettings() {
               <div className="provider-model-chips">
                 {modelOptions.map((model) => {
                   const extra = draft.extraModels.includes(model)
-                  const active = typedModel === model
+                  const activeModel = typedModel === model
                   return (
                     <span
                       key={model}
-                      className={`provider-model-chip ${active ? 'is-active' : ''}`}
+                      className={`provider-model-chip ${activeModel ? 'is-active' : ''}`}
                     >
                       <button
                         type="button"
@@ -638,7 +653,7 @@ export function ProviderSettings() {
               {t('providers.modelHint')}
             </span>
           </div>
-          <label className="provider-field">
+          <div className="provider-field">
             <span className="provider-field-label">
               {t('providers.baseUrl')}
             </span>
@@ -653,10 +668,10 @@ export function ProviderSettings() {
             <span className="provider-field-hint">
               {t('providers.baseHint')}
             </span>
-          </label>
+          </div>
         </div>
 
-        <label className="provider-field">
+        <div className="provider-field">
           <span className="provider-field-label">
             {t('providers.apiKey')}
             {savedKey ? (
@@ -686,14 +701,14 @@ export function ProviderSettings() {
               {t('providers.keyOptional')}
             </span>
           ) : null}
-        </label>
+        </div>
 
-        {webReady && draft.agent ? (
-          <div className="provider-webchat">
+        {draftSite ? (
+          <div className={`provider-webchat${siteReady ? ' is-ready' : ''}`}>
             <div className="provider-webchat-head">
               <span className="provider-field-label">
                 <Globe2 size={11} />
-                {t('settings.webMode')}
+                {t('providers.webMode')}
               </span>
               <Switch
                 checked={draft.mode === 'web'}
@@ -701,42 +716,55 @@ export function ProviderSettings() {
                 onChange={(checked) =>
                   patchDraft({ mode: checked ? 'web' : 'api' })
                 }
-                label={`${agents[draft.agent].name} ${t('settings.webMode')}`}
+                label={`${siteLabel} ${t('providers.webMode')}`}
               />
             </div>
+            <button
+              type="button"
+              className={`webchat-login${siteReady ? ' is-ready' : ''}`}
+              disabled={!desktop || probing === draftSite}
+              onClick={() => void loginSite(draftSite)}
+            >
+              {probing === draftSite ? (
+                <Loader2 size={15} className="spin" />
+              ) : siteReady ? (
+                <CheckCircle2 size={15} />
+              ) : (
+                <LogIn size={15} />
+              )}
+              <span>
+                {loginLabel} {siteLabel}
+              </span>
+            </button>
             <div className="provider-webchat-row">
-              <button
-                type="button"
-                className="webchat-open"
-                disabled={!desktop || probing === draft.agent}
-                onClick={() => void probe(draft.agent as AgentId)}
-                title={t('settings.webProbe')}
+              {siteOpen ? (
+                <>
+                  <button
+                    type="button"
+                    className="webchat-open"
+                    disabled={probing === draftSite}
+                    onClick={() => void probeOnce(draftSite)}
+                  >
+                    {t('providers.webProbe')}
+                  </button>
+                  <button
+                    type="button"
+                    className="webchat-open"
+                    onClick={() => void closeSite(draftSite)}
+                  >
+                    {t('providers.webClose')}
+                  </button>
+                </>
+              ) : null}
+              <span
+                className={`provider-webchat-state${siteReady ? ' is-ready' : ''}`}
               >
-                {probing === draft.agent
-                  ? t('settings.webProbing')
-                  : t('settings.webProbe')}
-              </button>
-              <button
-                type="button"
-                className="webchat-open"
-                disabled={!desktop}
-                onClick={() => void toggleWebWindow(draft.agent as AgentId)}
-              >
-                {webOpen[draft.agent]
-                  ? t('settings.webClose')
-                  : t('settings.webOpen')}
-              </button>
-              <span className="provider-field-hint">
                 {desktop
-                  ? t('settings.webModeHint')
+                  ? (siteProbe?.hint ??
+                    (siteOpen ? t('providers.webNotLoggedIn') : ''))
                   : t('settings.webModeDesktop')}
               </span>
             </div>
-            {probeNote[draft.agent] ? (
-              <div className="provider-field-hint">
-                {probeNote[draft.agent]}
-              </div>
-            ) : null}
           </div>
         ) : null}
 
@@ -778,10 +806,10 @@ export function ProviderSettings() {
                 armedDelete === draft.id ? 'is-armed' : ''
               }`}
               onClick={() => void remove()}
-              disabled={Boolean(editingEntry?.agent)}
+              disabled={models.length <= 1}
               title={
-                editingEntry?.agent
-                  ? t('providers.deleteHint')
+                models.length <= 1
+                  ? t('providers.deleteLast')
                   : t('providers.deleteModel')
               }
             >
@@ -821,7 +849,7 @@ export function ProviderSettings() {
 
       <div className="provider-toolbar">
         <span className="provider-toolbar-count">
-          {models.length} {t('providers.modelCount')}
+          {models.length} {t('providers.memberCount')}
         </span>
         <button
           type="button"
@@ -844,7 +872,7 @@ export function ProviderSettings() {
               </span>
               <span className="provider-head-copy">
                 <span className="provider-name">
-                  {t('providers.newModel')}
+                  {draft.name.trim() || t('providers.newModel')}
                   <span className="provider-vendor">
                     {draftPreset?.label}
                   </span>
@@ -866,19 +894,16 @@ export function ProviderSettings() {
           const isEditing =
             editing?.kind === 'model' && editing.id === entry.id
           const entryPreset = presetForConfig(entry)
+          const member = getAgent(entry.id)
           const webActive = Boolean(
-            entry.agent &&
-              presetSupportsWebChat(entry.agent, entry.preset) &&
-              entry.mode === 'web',
+            webChatSiteForPreset(entry.preset) && entry.mode === 'web',
           )
           const connected = entryConfigured(entry)
-          const statusText = !entry.agent
-            ? t('providers.unassigned')
-            : webActive
-              ? t('private.webBadge')
-              : connected
-                ? t('providers.connected')
-                : t('providers.unconfigured')
+          const statusText = webActive
+            ? t('private.webBadge')
+            : connected
+              ? t('providers.connected')
+              : t('providers.unconfigured')
 
           return (
             <div
@@ -891,22 +916,14 @@ export function ProviderSettings() {
                 aria-expanded={isEditing}
                 onClick={() => openEntry(entry)}
               >
-                {entry.agent ? (
-                  <Avatar author={entry.agent} size="sm" />
-                ) : (
-                  <span className="provider-mark" aria-hidden="true">
-                    <Boxes size={14} />
-                  </span>
-                )}
+                <Avatar author={entry.id} size="sm" />
                 <span className="provider-head-copy">
                   <span className="provider-name">
-                    {entry.model || entryPreset.label}
+                    {member.name}
                     <span className="provider-vendor">{entryPreset.label}</span>
                   </span>
                   <span className="provider-model-line">
-                    {entry.agent
-                      ? `${agents[entry.agent].name} · ${t('providers.inUse')}`
-                      : t('providers.unassignedHint')}
+                    {entry.model || t('providers.modelId')}
                   </span>
                 </span>
                 <span

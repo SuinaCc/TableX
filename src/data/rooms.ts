@@ -1,4 +1,4 @@
-import type { RoomSummary, RoomTemplate, TaskSpec } from '../types'
+import type { RoomTemplate, TaskSpec } from '../types'
 
 export type RoomSeed = {
   id: string
@@ -54,32 +54,5 @@ export const roomSeeds: RoomSeed[] = [
       constraints: ['每次聚焦一个主题', '结论要能落到实际工作'],
       budgetTokens: 50_000,
     },
-  },
-]
-
-export const privateChats: RoomSummary[] = [
-  {
-    id: 'private-claude',
-    kind: 'private',
-    title: 'Claude',
-    subtitle: '尚未开始对话',
-    time: '',
-    agentId: 'claude',
-  },
-  {
-    id: 'private-gpt',
-    kind: 'private',
-    title: 'GPT',
-    subtitle: '尚未开始对话',
-    time: '',
-    agentId: 'gpt',
-  },
-  {
-    id: 'private-gemini',
-    kind: 'private',
-    title: 'Gemini',
-    subtitle: '尚未开始对话',
-    time: '',
-    agentId: 'gemini',
   },
 ]

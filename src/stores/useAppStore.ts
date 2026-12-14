@@ -14,6 +14,7 @@ import type {
   View,
   WhiteboardItem,
 } from '../types'
+import { currentMembers, getAgent } from '../data/cast'
 import { blankTask, roomSeeds } from '../data/rooms'
 import { t } from '../i18n/zh'
 import {
@@ -44,6 +45,8 @@ import {
   runRoundtable,
   type RoundtableEvent,
 } from '../services/roundtable'
+import { autostartStatus, setAutostart } from '../services/system'
+import { checkUpdate, type UpdateInfo } from '../services/updater'
 import { costCnyFor, MONTHLY_BUDGET_CNY } from '../services/usage'
 import { isAccentId, type AccentId } from '../utils/accents'
 import { useProviderStore } from './useProviderStore'
@@ -56,6 +59,9 @@ type Prefs = {
   accent?: AccentId
   monthlyBudgetCny?: number
   roomId?: string
+  autoUpdate?: boolean
+  updateRepo?: string
+  lastUpdateCheck?: string
 }
 
 export type CreateRoomInput = {
@@ -76,6 +82,13 @@ type AppState = {
   reduceMotion: boolean
   accent: AccentId
   monthlyBudgetCny: number
+  autoUpdate: boolean
+  updateRepo: string
+  lastUpdateCheck: string
+  autoStart: boolean
+  autoStartLoaded: boolean
+  updateInfo: UpdateInfo | null
+  updateBusy: boolean
   settingsOpen: boolean
   paletteOpen: boolean
   inspectorOpen: boolean
@@ -117,6 +130,12 @@ type AppState = {
   setReduceMotion: (value: boolean) => void
   setAccent: (accent: AccentId) => void
   setMonthlyBudget: (value: number) => void
+  setAutoUpdate: (value: boolean) => void
+  setUpdateRepo: (value: string) => void
+  loadAutoStart: () => Promise<void>
+  setAutoStart: (value: boolean) => Promise<void>
+  checkUpdates: (silent?: boolean) => Promise<void>
+  autoCheckUpdates: () => Promise<void>
   openSettings: () => void
   closeSettings: () => void
   openPalette: () => void
@@ -174,22 +193,32 @@ function uid(): string {
 }
 
 function agentName(agent: AgentId): string {
-  if (agent === 'gpt') return 'GPT'
-  if (agent === 'gemini') return 'Gemini'
-  return 'Claude'
+  return getAgent(agent).name
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /** Explicit @mention wins; otherwise keep the previous follow-up responder. */
 function mentionedAgent(text: string): AgentId | null {
   const lower = text.toLowerCase()
-  if (/@gpt\b|@chatgpt\b/.test(lower)) return 'gpt'
-  if (/@gemini\b/.test(lower)) return 'gemini'
-  if (/@claude\b/.test(lower)) return 'claude'
+  for (const member of currentMembers()) {
+    const aliases = [member.name, member.id]
+    for (const alias of aliases) {
+      if (!alias.trim()) continue
+      const pattern = new RegExp(
+        `@${escapeRegExp(alias.toLowerCase())}(?![\\p{L}\\p{N}_-])`,
+        'u',
+      )
+      if (pattern.test(lower)) return member.id
+    }
+  }
   return null
 }
 
 function followUpAgent(text: string, last: AgentId | null): AgentId {
-  return mentionedAgent(text) ?? last ?? 'claude'
+  return mentionedAgent(text) ?? last ?? currentMembers()[0]?.id ?? 'claude'
 }
 
 function quoteOf(text?: string): string | undefined {
@@ -252,15 +281,20 @@ const initialBudget =
   prefs.monthlyBudgetCny > 0
     ? Math.min(100_000, Math.round(prefs.monthlyBudgetCny))
     : MONTHLY_BUDGET_CNY
+const initialAutoUpdate = prefs.autoUpdate !== false
+const initialUpdateRepo =
+  typeof prefs.updateRepo === 'string' ? prefs.updateRepo.trim() : ''
+const initialLastUpdateCheck =
+  typeof prefs.lastUpdateCheck === 'string' ? prefs.lastUpdateCheck : ''
 const savedRoomId =
   typeof prefs.roomId === 'string' && prefs.roomId.trim()
     ? prefs.roomId
     : 'product-review'
 const initialView: View = (() => {
   const raw = params?.get('view')
-  if (raw === 'private-claude') return { kind: 'private', agentId: 'claude' }
-  if (raw === 'private-gpt') return { kind: 'private', agentId: 'gpt' }
-  if (raw === 'private-gemini') return { kind: 'private', agentId: 'gemini' }
+  if (raw?.startsWith('private-')) {
+    return { kind: 'private', agentId: raw.slice('private-'.length) }
+  }
   if (raw) return { kind: 'room', id: raw }
   return { kind: 'room', id: savedRoomId }
 })()
@@ -389,6 +423,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   reduceMotion: initialReduceMotion,
   accent: initialAccent,
   monthlyBudgetCny: initialBudget,
+  autoUpdate: initialAutoUpdate,
+  updateRepo: initialUpdateRepo,
+  lastUpdateCheck: initialLastUpdateCheck,
+  autoStart: false,
+  autoStartLoaded: false,
+  updateInfo: null,
+  updateBusy: false,
   settingsOpen: initialSettingsOpen,
   paletteOpen: false,
   inspectorOpen: initialInspectorOpen,
@@ -466,6 +507,78 @@ export const useAppStore = create<AppState>((set, get) => ({
     )
     persistPrefs({ monthlyBudgetCny })
     set({ monthlyBudgetCny })
+  },
+
+  setAutoUpdate: (value) => {
+    persistPrefs({ autoUpdate: value })
+    set({ autoUpdate: value })
+  },
+
+  setUpdateRepo: (value) => {
+    const updateRepo = value.trim()
+    persistPrefs({ updateRepo })
+    set({ updateRepo })
+  },
+
+  loadAutoStart: async () => {
+    try {
+      const enabled = await autostartStatus()
+      set({ autoStart: enabled, autoStartLoaded: true })
+    } catch {
+      set({ autoStartLoaded: true })
+    }
+  },
+
+  setAutoStart: async (value) => {
+    try {
+      const enabled = await setAutostart(value)
+      set({ autoStart: enabled })
+    } catch (error) {
+      get().showToast(error instanceof Error ? error.message : String(error))
+    }
+  },
+
+  checkUpdates: async (silent = false) => {
+    const repo = get().updateRepo.trim()
+    if (!repo) {
+      if (!silent) get().showToast(t('settings.updateRepoEmpty'))
+      return
+    }
+    if (get().updateBusy) return
+    set({ updateBusy: true })
+    try {
+      const updateInfo = await checkUpdate(repo)
+      const lastUpdateCheck = new Date().toISOString()
+      persistPrefs({ lastUpdateCheck })
+      set({ updateInfo, lastUpdateCheck })
+      if (!silent) {
+        get().showToast(
+          updateInfo.hasUpdate
+            ? `${t('settings.newVersion')} v${updateInfo.latest}`
+            : t('settings.upToDate'),
+        )
+      }
+    } catch (error) {
+      if (!silent) {
+        get().showToast(error instanceof Error ? error.message : String(error))
+      }
+    } finally {
+      set({ updateBusy: false })
+    }
+  },
+
+  autoCheckUpdates: async () => {
+    if (!get().autoUpdate) return
+    if (!get().updateRepo.trim()) return
+    const last = Date.parse(get().lastUpdateCheck)
+    if (Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
+      return
+    }
+    await get().checkUpdates(true)
+    const info = get().updateInfo
+    if (info?.hasUpdate) {
+      get().showToast(`${t('settings.newVersion')} v${info.latest}`)
+    }
   },
 
   openSettings: () => set({ settingsOpen: true }),
@@ -1139,18 +1252,21 @@ export const useAppStore = create<AppState>((set, get) => ({
       return
     }
 
-    const configs = useProviderStore.getState().configs
-    const agents: AgentId[] = ['claude', 'gpt', 'gemini']
-    const missing = agents.filter((agent) => !isConfigured(configs[agent]))
-    if (missing.length > 0) {
-      const names = missing
-        .map((agent) =>
-          agent === 'claude' ? 'Claude' : agent === 'gpt' ? 'GPT' : 'Gemini',
-        )
-        .join(' / ')
-      get().showToast(`请先在设置中配置 ${names} 的 API Key`)
+    const provider = useProviderStore.getState()
+    const configs = provider.configs
+    const participants = provider.models
+      .map((entry) => entry.id)
+      .filter((id) => isConfigured(configs[id]))
+    if (participants.length === 0) {
+      get().showToast('请先在设置中配置模型')
       get().openSettings()
       return
+    }
+    const missing = provider.models
+      .filter((entry) => !participants.includes(entry.id))
+      .map((entry) => entry.name)
+    if (missing.length > 0) {
+      get().showToast(`跳过未配置成员：${missing.join(' / ')}`)
     }
 
     liveController?.abort()
@@ -1386,6 +1502,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const result = await runRoundtable({
         task: taskSpec,
         configs,
+        participants,
+        host: participants[0],
         signal: controller.signal,
         userNotes: () => {
           const messages = get().messages

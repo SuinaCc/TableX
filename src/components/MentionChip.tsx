@@ -1,6 +1,6 @@
 import { Users } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { agents, self } from '../data/cast'
+import { getAgent, self } from '../data/cast'
 import type { MentionTarget } from '../types'
 
 export function MentionChip({ target }: { target: MentionTarget }) {
@@ -13,9 +13,9 @@ export function MentionChip({ target }: { target: MentionTarget }) {
     )
   }
 
-  const profile = target === 'you' ? self : agents[target]
+  const profile = target === 'you' ? self : getAgent(target)
   const title =
-    target === 'you' ? '你' : `${profile.name} · ${agents[target].role}`
+    target === 'you' ? '你' : `${profile.name} · ${getAgent(target).role}`
 
   return (
     <span

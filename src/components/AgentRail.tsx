@@ -7,7 +7,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { agents, participantIds } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import { useProviderStore } from '../stores/useProviderStore'
@@ -69,12 +69,13 @@ function lastWorkActivityFor(
 
 export function AgentRail() {
   const configs = useProviderStore((state) => state.configs)
+  const models = useProviderStore((state) => state.models)
   const messages = useAppStore((state) => state.messages)
   const typing = useAppStore((state) => state.typing)
   const playing = useAppStore((state) => state.playing)
   const started = useAppStore((state) => state.started)
   const finished = useAppStore((state) => state.finished)
-  const showToast = useAppStore((state) => state.showToast)
+  const openSettings = useAppStore((state) => state.openSettings)
 
   const lastMessage = messages[messages.length - 1]
   const runningActivity =
@@ -88,8 +89,9 @@ export function AgentRail() {
 
   return (
     <div className="agent-rail">
-      {participantIds.map((id) => {
-        const agent = agents[id]
+      {models.map((entry) => {
+        const id = entry.id
+        const agent = getAgent(id)
         const activity = lastActivityFor(messages, id)
         const workActivity = lastWorkActivityFor(messages, id)
         const activeActivity =
@@ -125,7 +127,7 @@ export function AgentRail() {
               mentioned ? 'is-mentioned' : ''
             }`}
             style={{ '--agent-color': agent.color } as CSSProperties}
-            title={`${agent.name} · ${configs[id].model || agent.model} · ${stateLabel[state]}${
+            title={`${agent.name} · ${configs[id]?.model || agent.model} · ${stateLabel[state]}${
               mentioned ? ' · 刚被点名' : ''
             }`}
           >
@@ -151,7 +153,8 @@ export function AgentRail() {
       <button
         type="button"
         className="invite"
-        onClick={() => showToast(t('toast.invite'))}
+        onClick={openSettings}
+        title={t('room.invite')}
       >
         <Plus size={11} />
         {t('room.invite')}

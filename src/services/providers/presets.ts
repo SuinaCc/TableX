@@ -42,12 +42,12 @@ export const providerPresets: ProviderPreset[] = [
     keyPlaceholder: 'sk-…',
     help: 'OpenAI 官方 API',
     models: [
-      'gpt-4.1',
-      'gpt-4.1-mini',
-      'gpt-4o',
-      'gpt-4o-mini',
-      'o3',
-      'o4-mini',
+      'gpt-6.3-astra',
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
+      'gpt-5.5',
+      'gpt-5.5-pro',
+      'gpt-5.4-mini',
     ],
   },
   {
@@ -58,10 +58,11 @@ export const providerPresets: ProviderPreset[] = [
     keyPlaceholder: 'AIza…',
     help: 'Google AI Studio',
     models: [
-      'gemini-2.5-pro',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
+      'gemini-4-carbon',
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
     ],
   },
   {
@@ -71,7 +72,7 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: 'https://api.deepseek.com/v1',
     keyPlaceholder: 'sk-…',
     help: 'DeepSeek 开放平台',
-    models: ['deepseek-chat', 'deepseek-reasoner'],
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
   },
   {
     id: 'qwen',
@@ -81,11 +82,11 @@ export const providerPresets: ProviderPreset[] = [
     keyPlaceholder: 'sk-…',
     help: '阿里云百炼 / DashScope 兼容模式',
     models: [
-      'qwen-max',
-      'qwen-plus',
-      'qwen-turbo',
-      'qwen-long',
-      'qwen3-coder-plus',
+      'qwen3.7-max',
+      'qwen3.7-plus',
+      'qwen3.6-plus',
+      'qwen3.6-flash',
+      'qwen3.6-27b',
     ],
   },
   {
@@ -95,7 +96,7 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: 'https://api.minimax.chat/v1',
     keyPlaceholder: 'eyJ…',
     help: 'MiniMax 开放平台',
-    models: ['MiniMax-M2', 'MiniMax-M1', 'MiniMax-Text-01'],
+    models: ['MiniMax-M3', 'minimax-m3.1-flash', 'MiniMax-M2'],
   },
   {
     id: 'moonshot',
@@ -104,12 +105,7 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: 'https://api.moonshot.cn/v1',
     keyPlaceholder: 'sk-…',
     help: '月之暗面 Kimi 开放平台',
-    models: [
-      'moonshot-v1-32k',
-      'moonshot-v1-128k',
-      'moonshot-v1-8k',
-      'kimi-k2-0905-preview',
-    ],
+    models: ['kimi-k2.5', 'kimi-k2.7-code', 'kimi-k2-0905-preview'],
   },
   {
     id: 'zhipu',
@@ -118,7 +114,7 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     keyPlaceholder: '…',
     help: '智谱 BigModel 开放平台',
-    models: ['glm-4.5', 'glm-4.5-air', 'glm-4.5-flash', 'glm-4-plus'],
+    models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5-turbo'],
   },
   {
     id: 'doubao',
@@ -173,11 +169,11 @@ export const providerPresets: ProviderPreset[] = [
     keyPlaceholder: 'sk-or-…',
     help: 'OpenRouter 聚合平台',
     models: [
-      'openai/gpt-4.1',
-      'anthropic/claude-sonnet-4.5',
-      'google/gemini-2.5-pro',
-      'deepseek/deepseek-chat',
-      'qwen/qwen3-235b-a22b',
+      'openai/gpt-6.3-astra',
+      'anthropic/claude-sonnet-5.5',
+      'google/gemini-4-carbon',
+      'deepseek/deepseek-flash',
+      'qwen/qwen3.7-plus',
     ],
   },
   {
@@ -202,7 +198,7 @@ export const providerPresets: ProviderPreset[] = [
     keyPlaceholder: '…',
     help: 'Mistral 官方 API',
     models: [
-      'mistral-large-latest',
+      'mistral-large-4',
       'mistral-small-latest',
       'codestral-latest',
       'ministral-8b-latest',
@@ -215,7 +211,7 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: 'https://api.x.ai/v1',
     keyPlaceholder: 'xai-…',
     help: 'xAI 官方 API',
-    models: ['grok-4', 'grok-3', 'grok-3-mini'],
+    models: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
   },
   {
     id: 'ollama',
@@ -249,7 +245,7 @@ export function customPreset(protocol: Protocol = 'openai'): ProviderPreset {
   return { ...presetMap.get(CUSTOM_PRESET_ID)!, protocol }
 }
 
-export const defaultPresetIds: Record<AgentId, string> = {
+export const defaultPresetIds: Record<string, string> = {
   claude: 'anthropic',
   gpt: 'openai',
   gemini: 'google',
@@ -259,12 +255,20 @@ export function defaultProtocolFor(agent: AgentId): Protocol {
   return presetById(defaultPresetIds[agent])?.protocol ?? 'openai'
 }
 
-/** Web chat windows are tied to a member's site, so only its default vendor fits. */
-export function presetSupportsWebChat(
-  agent: AgentId | null,
-  presetId?: string,
-): boolean {
-  return Boolean(agent && presetId && defaultPresetIds[agent] === presetId)
+/** The three vendors with a supported logged-in web chat. */
+export type WebChatSite = 'claude' | 'gpt' | 'gemini'
+
+const WEB_CHAT_PRESETS: Record<string, WebChatSite> = {
+  anthropic: 'claude',
+  openai: 'gpt',
+  google: 'gemini',
+}
+
+/** Web chat is tied to the vendor site, not to the member id. */
+export function webChatSiteForPreset(
+  presetId: string | undefined,
+): WebChatSite | null {
+  return presetId ? (WEB_CHAT_PRESETS[presetId] ?? null) : null
 }
 
 /** Preset shown for a stored config; legacy entries without an id fall back to custom. */
