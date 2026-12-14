@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#070a0f" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <title>TableX</title>
+    <script>
+      ;(function () {
+        try {
+          var params = new URLSearchParams(location.search)
+          var saved = {}
+          try {
+            saved = JSON.parse(localStorage.getItem('tablex.prefs') || '{}')
+          } catch (e) {}
+          var theme = params.get('theme') || saved.theme || 'system'
+          var dark =
+            theme === 'dark' ||
+            (theme === 'system' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          if (saved.reduceTransparency || params.get('transparency') === 'reduced') {
+            document.documentElement.dataset.transparency = 'reduced'
+          }
+          if (saved.reduceMotion || params.get('motion') === 'reduced') {
+            document.documentElement.dataset.motion = 'reduced'
+          }
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark'
+        }
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

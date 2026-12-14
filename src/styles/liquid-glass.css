@@ -1,0 +1,309 @@
+/* ============================================================
+   Liquid Glass 材质
+   参考 Apple HIG / WWDC25「Liquid Glass」的四个层次：
+   透镜背景 → 自适应色调 → 镜面高光与边缘 → 内容。
+   规则：只用于导航/控制层（标题栏、侧栏、检查器、输入区、浮层），
+   内容卡片保持清晰，不做玻璃叠玻璃；圆角采用同心的连续曲率。
+   ============================================================ */
+
+:root {
+  --lg-blur: 34px;
+  --lg-sat: 185%;
+  --lg-bright: 1.015;
+  /* 极轻的自适应色调，玻璃本身不带颜色 */
+  --lg-tint: rgba(255, 255, 255, 0.055);
+  --lg-tint-strong: rgba(255, 255, 255, 0.11);
+  /* 镜面高光：上沿最亮，四周逐级衰减 */
+  --lg-rim: rgba(255, 255, 255, 0.32);
+  --lg-rim-soft: rgba(255, 255, 255, 0.11);
+  --lg-edge-dark: rgba(0, 0, 0, 0.14);
+  --lg-shadow: 0 24px 70px rgba(0, 0, 0, 0.3);
+  --lg-shadow-soft: 0 12px 34px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="light"] {
+  --lg-tint: rgba(255, 255, 255, 0.4);
+  --lg-tint-strong: rgba(255, 255, 255, 0.62);
+  --lg-rim: rgba(255, 255, 255, 0.86);
+  --lg-rim-soft: rgba(255, 255, 255, 0.46);
+  --lg-edge-dark: rgba(18, 30, 48, 0.05);
+  --lg-shadow: 0 26px 74px rgba(30, 50, 80, 0.2);
+  --lg-shadow-soft: 0 10px 30px rgba(30, 50, 80, 0.12);
+}
+
+/* ---------- 窗口：轻微圆角 + 流动背景 ---------- */
+
+.app-frame {
+  /* 稍微一点的四角圆角；优先使用连续曲率（Chrome 139+） */
+  border-radius: var(--radius-window);
+  corner-shape: squircle;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* 最大化时直角铺满屏幕，否则四角会透出桌面 */
+:root[data-maximized="true"] .app-frame,
+:root[data-maximized="true"] .app-window {
+  border-radius: 0;
+}
+
+/* fixed 不会被 overflow 裁切，改为 absolute 才能跟随窗口圆角 */
+.wallpaper {
+  position: absolute;
+}
+
+.app-window {
+  border-radius: inherit;
+  corner-shape: squircle;
+  background:
+    radial-gradient(
+      130% 90% at 50% -30%,
+      rgba(255, 255, 255, 0.22),
+      transparent 62%
+    ),
+    radial-gradient(
+      80% 60% at 100% 0%,
+      rgba(124, 58, 237, 0.08),
+      transparent 60%
+    ),
+    var(--window-bg);
+}
+
+/* 窗口内沿的镜面收边，模拟玻璃厚度 */
+.app-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px var(--lg-rim-soft),
+    inset 0 1px 0 var(--lg-rim);
+  pointer-events: none;
+}
+
+:root[data-theme="light"] .app-window {
+  background:
+    radial-gradient(
+      130% 90% at 50% -30%,
+      rgba(255, 255, 255, 0.5),
+      transparent 62%
+    ),
+    radial-gradient(
+      80% 60% at 100% 0%,
+      rgba(0, 122, 255, 0.05),
+      transparent 60%
+    ),
+    var(--window-bg);
+}
+
+:root[data-runtime="tauri"] body,
+:root[data-runtime="tauri"] #root {
+  background: transparent;
+}
+
+html {
+  background: transparent;
+}
+
+/* ---------- 控制层玻璃 ---------- */
+
+.titlebar {
+  background:
+    linear-gradient(180deg, var(--lg-tint), transparent 140%),
+    color-mix(in srgb, var(--chrome-bg) 72%, transparent);
+  border-bottom-color: var(--lg-rim-soft);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim-soft),
+    inset 0 -1px 0 var(--lg-edge-dark);
+  backdrop-filter: blur(24px) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+  -webkit-backdrop-filter: blur(24px) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+}
+
+.sidebar {
+  position: relative;
+  background:
+    radial-gradient(120% 52% at 0% 0%, var(--lg-tint-strong), transparent 64%),
+    linear-gradient(180deg, var(--lg-tint), transparent 46%),
+    color-mix(in srgb, var(--sidebar-bg) 82%, transparent);
+  border-right-color: var(--lg-rim-soft);
+  box-shadow:
+    inset 1px 0 0 var(--lg-rim-soft),
+    inset -1px 0 0 var(--lg-rim-soft),
+    inset 0 1px 0 var(--lg-rim-soft);
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+}
+
+.inspector {
+  background:
+    radial-gradient(120% 52% at 100% 0%, var(--lg-tint-strong), transparent 64%),
+    linear-gradient(180deg, var(--lg-tint), transparent 46%),
+    color-mix(in srgb, var(--panel-bg) 84%, transparent);
+  border-left-color: var(--lg-rim-soft);
+  box-shadow:
+    inset 1px 0 0 var(--lg-rim-soft),
+    inset -1px 0 0 var(--lg-rim-soft),
+    inset 0 1px 0 var(--lg-rim-soft);
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+}
+
+/* 输入区：悬浮于内容之上的玻璃胶囊 */
+.composer {
+  border-color: var(--lg-rim-soft);
+  background:
+    linear-gradient(180deg, var(--lg-tint), transparent 130%),
+    color-mix(in srgb, var(--surface) 76%, transparent);
+  box-shadow:
+    var(--lg-shadow-soft),
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 -1px 0 var(--lg-edge-dark);
+  backdrop-filter: blur(26px) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+  -webkit-backdrop-filter: blur(26px) saturate(var(--lg-sat))
+    brightness(var(--lg-bright));
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--lg-rim-soft));
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    var(--lg-shadow-soft),
+    inset 0 1px 0 var(--lg-rim);
+}
+
+/* ---------- 浮层玻璃：命令面板 / 设置 / 任务 / 提及 ---------- */
+
+.palette,
+.sheet,
+.mention-menu {
+  border-color: var(--lg-rim-soft);
+  background-image: linear-gradient(180deg, var(--lg-tint-strong), transparent 58%);
+  box-shadow:
+    var(--lg-shadow),
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 -1px 0 var(--lg-edge-dark);
+  backdrop-filter: blur(40px) saturate(200%) brightness(var(--lg-bright));
+  -webkit-backdrop-filter: blur(40px) saturate(200%)
+    brightness(var(--lg-bright));
+}
+
+.palette {
+  border-radius: 18px;
+  corner-shape: squircle;
+}
+
+.sheet {
+  border-radius: 20px;
+  corner-shape: squircle;
+}
+
+.mention-menu {
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+}
+
+/* ---------- 控制件：边缘高光与按压反馈 ---------- */
+
+.search-box,
+.side-item.is-active,
+.task-card,
+.deliverable-card,
+.trace-summary,
+.room-empty {
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim-soft),
+    inset 0 -1px 0 var(--lg-edge-dark);
+}
+
+.side-item.is-active {
+  background:
+    linear-gradient(135deg, var(--lg-tint), transparent 70%),
+    var(--surface);
+}
+
+.msg-bubble {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.icon-btn,
+.mini-btn,
+.btn,
+.palette-trigger,
+.ctrl,
+.wc {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.icon-btn:hover,
+.mini-btn:hover,
+.btn:hover,
+.palette-trigger:hover,
+.ctrl:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+/* Windows 控制按钮保持系统观感，只加极轻的玻璃高光 */
+.wc:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.wc-close:hover,
+.wc-close:active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* ---------- 连续曲率（支持的浏览器生效） ---------- */
+
+.task-card,
+.deliverable-card,
+.palette,
+.sheet,
+.composer,
+.msg-bubble {
+  corner-shape: squircle;
+}
+
+/* ---------- 降级：减少透明度时回到实色，不叠模糊 ---------- */
+
+:root[data-transparency="reduced"] .titlebar,
+:root[data-transparency="reduced"] .sidebar,
+:root[data-transparency="reduced"] .inspector,
+:root[data-transparency="reduced"] .composer,
+:root[data-transparency="reduced"] .palette,
+:root[data-transparency="reduced"] .palette-layer,
+:root[data-transparency="reduced"] .sheet,
+:root[data-transparency="reduced"] .sheet-backdrop,
+:root[data-transparency="reduced"] .mention-menu {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-transparency="reduced"] .titlebar {
+  background: var(--chrome-bg);
+}
+
+:root[data-transparency="reduced"] .sidebar {
+  background: var(--sidebar-bg);
+}
+
+:root[data-transparency="reduced"] .inspector {
+  background: var(--panel-bg);
+}
+
+:root[data-transparency="reduced"] .composer {
+  background: var(--surface);
+}
+
+/* 注意：不跟随系统 prefers-reduced-transparency。
+   Windows 的“透明效果”开关会关闭系统亚克力合成，但 WebView2 内的
+   backdrop-filter 依然可用；是否使用玻璃由应用自己的“减少透明”设置决定。 */

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.tmp/
+.vite/
+release/
+src-tauri/target/
+src-tauri/gen/
+*.local
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
