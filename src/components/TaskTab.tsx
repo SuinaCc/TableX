@@ -1,21 +1,26 @@
-import { Check, Circle, Pencil } from 'lucide-react'
+import { Pencil, Plus, X } from 'lucide-react'
 import { getAgent } from '../data/cast'
-import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import { useProviderStore } from '../stores/useProviderStore'
 import { Avatar } from './Avatar'
 
 export function TaskTab() {
-  const configs = useProviderStore((state) => state.configs)
   const models = useProviderStore((state) => state.models)
-  const phaseIndex = useAppStore((state) => state.phaseIndex)
-  const finished = useAppStore((state) => state.finished)
   const budgetUsed = useAppStore((state) => state.budgetUsed)
   const task = useAppStore((state) => state.taskSpec)
   const runCost = useAppStore((state) => state.runCost)
+  const rosterIds = useAppStore((state) => state.roomMembers)
   const running = useAppStore((state) => state.runStatus === 'running')
+  const followUpBusy = useAppStore((state) => state.followUpBusy)
+  const rosterBusy = running || followUpBusy
+  const roster = rosterIds.flatMap((id) =>
+    models.filter((entry) => entry.id === id),
+  )
   const openTaskSheet = useAppStore((state) => state.openTaskSheet)
+  const openInvitePicker = useAppStore((state) => state.openInvitePicker)
+  const removeRoomMember = useAppStore((state) => state.removeRoomMember)
+  const openSettings = useAppStore((state) => state.openSettings)
   const percent = Math.min(
     100,
     Math.round((budgetUsed / task.budgetTokens) * 100),
@@ -56,38 +61,6 @@ export function TaskTab() {
       </div>
 
       <div className="inspector-section">
-        <div className="inspector-label">{t('inspector.phases')}</div>
-        <div className="phase-list">
-          {phases.map((phase, index) => {
-            const done = finished || index < phaseIndex
-            const active = !finished && index === phaseIndex
-            return (
-              <div
-                key={phase.round}
-                className={`phase-item ${done ? 'is-done' : ''} ${
-                  active ? 'is-active' : ''
-                }`}
-              >
-                <span className="phase-icon">
-                  {done ? (
-                    <Check size={9} />
-                  ) : active ? (
-                    <span className="phase-pulse" />
-                  ) : (
-                    <Circle size={6} />
-                  )}
-                </span>
-                <span className="phase-copy">
-                  <span className="phase-round">{phase.round}</span>
-                  <span className="phase-name">{phase.title}</span>
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="inspector-section">
         <div className="inspector-label">{t('inspector.budget')}</div>
         <div className="budget-row">
           <span>{t('inspector.used')}</span>
@@ -108,24 +81,69 @@ export function TaskTab() {
       </div>
 
       <div className="inspector-section">
-        <div className="inspector-label">{t('inspector.members')}</div>
-        {models.map((entry) => {
+        <div className="inspector-label-row">
+          <span className="inspector-label">{t('inspector.members')}</span>
+          <button
+            type="button"
+            className="text-btn"
+            onClick={openInvitePicker}
+            disabled={rosterBusy}
+            title={
+              rosterBusy ? t('room.rosterBusy') : t('room.inviteTitle')
+            }
+          >
+            <Plus size={11} />
+            {t('room.invite')}
+          </button>
+        </div>
+        {roster.map((entry) => {
           const agent = getAgent(entry.id)
           return (
             <div className="member-row" key={entry.id}>
               <Avatar author={entry.id} size="xs" />
               <div className="member-copy">
                 <div className="member-name">{agent.name}</div>
-                <div className="member-role">{agent.role}</div>
+                <div className="member-model">
+                  {entry.model || agent.model}
+                </div>
               </div>
-              <span className="member-model">
-                {configs[entry.id]?.model || agent.model}
-              </span>
+              <div className="member-actions">
+                <button
+                  type="button"
+                  className="member-action"
+                  onClick={() => openSettings(entry.id)}
+                  title={t('room.editMember')}
+                  aria-label={t('room.editMember')}
+                >
+                  <Pencil size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="member-action is-danger"
+                  onClick={() => void removeRoomMember(entry.id)}
+                  disabled={rosterBusy}
+                  title={t('room.removeMember')}
+                  aria-label={t('room.removeMember')}
+                >
+                  <X size={12} />
+                </button>
+              </div>
             </div>
           )
         })}
+        {roster.length === 0 ? (
+          <div className="member-empty">{t('room.noMembers')}</div>
+        ) : null}
+        <div className="member-manage">
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => openSettings()}
+          >
+            {t('room.configureModels')}
+          </button>
+        </div>
       </div>
-
     </>
   )
 }

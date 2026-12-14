@@ -123,7 +123,9 @@ pub struct RoomListEntry {
 }
 
 fn valid_agent(provider: &str) -> Result<(), String> {
-    if matches!(provider, "claude" | "gpt" | "gemini") {
+    // Built-ins use fixed ids; user-added members use an `m-` prefixed id.
+    // Both must be accepted so custom members can persist chats and usage.
+    if matches!(provider, "claude" | "gpt" | "gemini") || provider.starts_with("m-") {
         Ok(())
     } else {
         Err(format!("未知的模型提供商：{provider}"))
@@ -197,6 +199,7 @@ pub fn open(path: &std::path::Path) -> Result<Connection, String> {
         )
         .map_err(|error| format!("无法初始化本地数据库：{error}"))?;
     ensure_room_sort_order(&connection)?;
+    ensure_room_members_column(&connection)?;
     Ok(connection)
 }
 
@@ -215,6 +218,22 @@ fn ensure_room_sort_order(connection: &Connection) -> Result<(), String> {
                 [],
             )
             .map_err(|error| format!("无法升级圆桌表结构：{error}"))?;
+    }
+    Ok(())
+}
+
+fn ensure_room_members_column(connection: &Connection) -> Result<(), String> {
+    let exists: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('rooms') WHERE name = 'members_json'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("无法检查圆桌成员表结构：{error}"))?;
+    if exists == 0 {
+        connection
+            .execute("ALTER TABLE rooms ADD COLUMN members_json TEXT", [])
+            .map_err(|error| format!("无法升级圆桌成员表结构：{error}"))?;
     }
     Ok(())
 }
@@ -474,6 +493,80 @@ pub fn save_room(database: &Database, room: &RoomRecord) -> Result<(), String> {
             params![room_id, title, room.template, room.created_at, room.updated_at],
         )
         .map_err(|error| format!("无法写入圆桌：{error}"))?;
+    Ok(())
+}
+
+fn normalize_member_ids(member_ids: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut members = Vec::new();
+    for member_id in member_ids {
+        let member_id = member_id.trim();
+        if member_id.is_empty() || member_id.chars().count() > 64 {
+            continue;
+        }
+        if seen.insert(member_id.to_string()) {
+            members.push(member_id.to_string());
+        }
+        if members.len() >= 50 {
+            break;
+        }
+    }
+    members
+}
+
+/// `None` means the roster was never configured and the caller should seed it.
+pub fn load_room_members(
+    database: &Database,
+    room_id: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let connection = database
+        .0
+        .lock()
+        .map_err(|_| "本地数据库忙，请稍后重试".to_string())?;
+    let stored = connection
+        .query_row(
+            "SELECT members_json FROM rooms WHERE room_id = ?1",
+            [room_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map_err(|error| format!("无法读取圆桌成员：{error}"))?;
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
+    let Some(json) = stored else {
+        return Ok(None);
+    };
+    let members: Vec<String> =
+        serde_json::from_str(&json).map_err(|error| format!("无法读取圆桌成员：{error}"))?;
+    Ok(Some(normalize_member_ids(&members)))
+}
+
+pub fn save_room_members(
+    database: &Database,
+    room_id: &str,
+    member_ids: &[String],
+) -> Result<(), String> {
+    let room_id = room_id.trim();
+    if room_id.is_empty() {
+        return Err("圆桌缺少标识".to_string());
+    }
+    let members = normalize_member_ids(member_ids);
+    let json = serde_json::to_string(&members)
+        .map_err(|error| format!("无法保存圆桌成员：{error}"))?;
+    let connection = database
+        .0
+        .lock()
+        .map_err(|_| "本地数据库忙，请稍后重试".to_string())?;
+    let changed = connection
+        .execute(
+            "UPDATE rooms SET members_json = ?2 WHERE room_id = ?1",
+            params![room_id, json],
+        )
+        .map_err(|error| format!("无法保存圆桌成员：{error}"))?;
+    if changed == 0 {
+        return Err("没有找到这个圆桌".to_string());
+    }
     Ok(())
 }
 
@@ -842,4 +935,80 @@ pub fn save_room_artifact(
         )
         .map_err(|error| format!("无法写入交付物：{error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_agent_accepts_builtins_and_custom_members() {
+        for id in ["claude", "gpt", "gemini", "m-a", "m-custom-1"] {
+            assert!(valid_agent(id).is_ok(), "{id} should be accepted");
+        }
+        for id in ["", "unknown", "m", "claude-extra"] {
+            assert!(valid_agent(id).is_err(), "{id} should be rejected");
+        }
+    }
+
+    fn temp_database() -> (Database, std::path::PathBuf) {
+        let path = std::env::temp_dir().join(format!(
+            "tablex-members-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let connection = open(&path).expect("open test database");
+        (Database(Mutex::new(connection)), path)
+    }
+
+    #[test]
+    fn room_members_round_trip() {
+        let (database, path) = temp_database();
+        save_room(
+            &database,
+            &RoomRecord {
+                room_id: "tutorial".to_string(),
+                title: "使用教程".to_string(),
+                template: "custom".to_string(),
+                created_at: "2026-01-01T00:00:00Z".to_string(),
+                updated_at: "2026-01-01T00:00:00Z".to_string(),
+            },
+        )
+        .expect("seed room");
+
+        // No persisted roster yet, so the caller still gets to seed one.
+        assert_eq!(
+            load_room_members(&database, "tutorial").expect("load unset roster"),
+            None
+        );
+
+        save_room_members(
+            &database,
+            "tutorial",
+            &[
+                "gpt".to_string(),
+                " claude ".to_string(),
+                "gpt".to_string(),
+                "".to_string(),
+            ],
+        )
+        .expect("save roster");
+        assert_eq!(
+            load_room_members(&database, "tutorial").expect("load roster"),
+            Some(vec!["gpt".to_string(), "claude".to_string()])
+        );
+
+        // An explicitly empty roster must not fall back to the full library.
+        save_room_members(&database, "tutorial", &[]).expect("save empty roster");
+        assert_eq!(
+            load_room_members(&database, "tutorial").expect("load empty roster"),
+            Some(Vec::new())
+        );
+
+        assert!(save_room_members(&database, "missing", &[]).is_err());
+
+        drop(database);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
 }

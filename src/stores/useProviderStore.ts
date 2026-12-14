@@ -8,7 +8,7 @@ import {
   defaultPresetIds,
   inferPresetByBaseUrl,
   presetById,
-  webChatSiteForPreset,
+  resolveWebUrl,
 } from '../services/providers/presets'
 import type {
   ModelEntry,
@@ -103,6 +103,7 @@ function mergeConfigs(persisted: unknown): ProviderConfigs {
       protocol,
       extraModels: normalizeModels(entry.extraModels),
       mode: entry.mode === 'web' ? 'web' : 'api',
+      webUrl: typeof entry.webUrl === 'string' ? entry.webUrl : undefined,
     }
   }
   return base
@@ -137,6 +138,7 @@ function entryFromConfig(
       'openai',
     extraModels: normalizeModels(config.extraModels),
     mode: config.mode === 'web' ? 'web' : 'api',
+    webUrl: config.webUrl,
     hasKey: config.hasKey,
     keyHint: config.keyHint,
   }
@@ -175,6 +177,10 @@ function normalizeEntry(raw: unknown): ModelEntry | null {
       : (known?.protocol ?? 'openai'),
     extraModels: normalizeModels(entry.extraModels),
     mode: entry.mode === 'web' ? 'web' : 'api',
+    webUrl:
+      typeof entry.webUrl === 'string' && entry.webUrl.trim()
+        ? entry.webUrl.trim()
+        : undefined,
     hasKey: Boolean(entry.hasKey),
     keyHint: typeof entry.keyHint === 'string' ? entry.keyHint : undefined,
   }
@@ -193,6 +199,7 @@ export function refreshSeedModels(models: ModelEntry[]): ModelEntry[] {
       entry.baseUrl.trim() === seed.baseUrl &&
       (entry.extraModels ?? []).length === 0 &&
       entry.mode === 'api' &&
+      !entry.webUrl?.trim() &&
       !entry.apiKey.trim() &&
       !entry.hasKey &&
       !entry.keyHint
@@ -241,7 +248,6 @@ function markSeedRefreshed(): void {
 
 function configFromEntry(entry: ModelEntry): ProviderConfig {
   const known = presetById(entry.preset)
-  const web = Boolean(webChatSiteForPreset(entry.preset)) && entry.mode === 'web'
   return {
     apiKey: entry.apiKey,
     model: entry.model,
@@ -249,7 +255,8 @@ function configFromEntry(entry: ModelEntry): ProviderConfig {
     preset: entry.preset ?? known?.id,
     protocol: entry.protocol ?? known?.protocol ?? 'openai',
     extraModels: entry.extraModels ?? [],
-    mode: web ? 'web' : 'api',
+    mode: entry.mode === 'web' ? 'web' : 'api',
+    webUrl: resolveWebUrl(entry),
     hasKey: entry.hasKey,
     keyHint: entry.keyHint,
     secretId: entry.id,

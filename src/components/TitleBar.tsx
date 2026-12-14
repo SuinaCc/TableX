@@ -86,7 +86,7 @@ export function TitleBar() {
         <button
           type="button"
           className="icon-btn"
-          onClick={openSettings}
+          onClick={() => openSettings()}
           title={t('titlebar.settings')}
           aria-label={t('titlebar.settings')}
         >

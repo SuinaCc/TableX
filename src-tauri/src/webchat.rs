@@ -43,11 +43,23 @@ pub struct WebChatProbe {
 
 const ADAPTER: &str = include_str!("../assets/webchat-adapter.js");
 
-fn label_for(provider: &str) -> String {
-    format!("webchat-{provider}")
+fn safe_label(provider: &str) -> String {
+    let mut label: String = provider
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(64)
+        .collect();
+    if label.is_empty() {
+        label.push_str("member");
+    }
+    label
 }
 
-fn default_url(provider: &str) -> Option<&'static str> {
+fn label_for(provider: &str) -> String {
+    format!("webchat-{}", safe_label(provider))
+}
+
+fn seeded_url(provider: &str) -> Option<&'static str> {
     match provider {
         "claude" => Some("https://claude.ai/new"),
         "gpt" => Some("https://chatgpt.com/"),
@@ -56,39 +68,72 @@ fn default_url(provider: &str) -> Option<&'static str> {
     }
 }
 
-fn title_for(provider: &str) -> &'static str {
+fn window_title(provider: &str, title: Option<&str>) -> String {
+    if let Some(name) = title.map(str::trim).filter(|name| !name.is_empty()) {
+        return format!("{name} 网页版");
+    }
     match provider {
-        "claude" => "Claude 网页版",
-        "gpt" => "ChatGPT 网页版",
-        "gemini" => "Gemini 网页版",
-        _ => "网页版聊天",
+        "claude" => "Claude 网页版".into(),
+        "gpt" => "ChatGPT 网页版".into(),
+        "gemini" => "Gemini 网页版".into(),
+        _ => "网页版聊天".into(),
     }
 }
 
-fn web_url(provider: &str) -> Result<tauri::Url, String> {
-    let fallback = default_url(provider).ok_or_else(|| "不支持的模型".to_string())?;
-    let key = format!("TABLEX_WEBCHAT_{}_URL", provider.to_uppercase());
-    let raw = std::env::var(&key).unwrap_or_else(|_| fallback.to_string());
-    raw.parse::<tauri::Url>()
-        .map_err(|error| format!("网页版地址无效：{error}"))
+/// Configured URL wins over the seeded default; only http(s) is allowed.
+fn web_url(provider: &str, provided: Option<&str>) -> Result<tauri::Url, String> {
+    let key = format!(
+        "TABLEX_WEBCHAT_{}_URL",
+        provider.to_ascii_uppercase().replace('-', "_")
+    );
+    let raw = match std::env::var(&key) {
+        Ok(value) if !value.trim().is_empty() => value,
+        _ => provided
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| seeded_url(provider).map(str::to_string))
+            .ok_or_else(|| "请先填写网页版地址".to_string())?,
+    };
+    let url = raw
+        .parse::<tauri::Url>()
+        .map_err(|error| format!("网页版地址无效：{error}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("网页版地址只支持 http(s)".into());
+    }
+    Ok(url)
 }
 
-fn ensure_window(app: &AppHandle, provider: &str) -> Result<(WebviewWindow, bool), String> {
+fn ensure_window(
+    app: &AppHandle,
+    provider: &str,
+    url: Option<&str>,
+    title: Option<&str>,
+) -> Result<(WebviewWindow, bool), String> {
     let label = label_for(provider);
     if let Some(window) = app.get_webview_window(&label) {
         return Ok((window, false));
     }
 
-    let url = web_url(provider)?;
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
-        .title(title_for(provider))
+    let url = web_url(provider, url)?;
+    // Conversations run against this window in the background; only the
+    // explicit "登录" action shows it.
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
+        .title(window_title(provider, title))
         .inner_size(1180.0, 820.0)
         .min_inner_size(760.0, 560.0)
         .center()
         .decorations(true)
         .resizable(true)
         .closable(true)
-        .initialization_script(ADAPTER)
+        .visible(false)
+        .initialization_script(ADAPTER);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder
+            .icon(icon.clone())
+            .map_err(|error| format!("无法设置窗口图标：{error}"))?;
+    }
+    let window = builder
         .build()
         .map_err(|error| format!("无法打开网页版窗口：{error}"))?;
 
@@ -144,7 +189,7 @@ async fn wait_for_composer(
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    Err("没有找到网页版的输入框。请先在打开的窗口中登录并打开一个对话，然后重试。".into())
+    Err("没有找到网页版的输入框。请先在设置中打开网页版窗口完成登录。".into())
 }
 
 async fn run_ask(
@@ -224,7 +269,7 @@ async fn run_ask(
                     }
 
                     if !saw_new && started.elapsed() > Duration::from_secs(90) {
-                        return Err("网页版没有产生新回复。请确认已登录、输入框可用，或手动在该窗口发送一次。".into());
+                        return Err("网页版没有产生新回复。请确认已登录且输入框可用。".into());
                     }
                 }
             }
@@ -241,8 +286,38 @@ async fn run_ask(
 }
 
 #[tauri::command]
-pub async fn open_web_chat(app: AppHandle, provider: String) -> Result<(), String> {
-    let (window, _) = ensure_window(&app, &provider)?;
+pub async fn open_web_chat(
+    app: AppHandle,
+    provider: String,
+    url: Option<String>,
+    title: Option<String>,
+) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label_for(&provider)) {
+        let target = web_url(&provider, url.as_deref())?;
+        // Only a different host means the login page moved; reloading for a
+        // path change would discard the page's current conversation.
+        let other_host = window
+            .url()
+            .ok()
+            .map(|current| current.host_str() != target.host_str())
+            .unwrap_or(false);
+        if other_host {
+            window
+                .navigate(target)
+                .map_err(|error| format!("无法打开网页版地址：{error}"))?;
+        }
+        let _ = window.set_title(&window_title(&provider, title.as_deref()));
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let (window, _) = ensure_window(
+        &app,
+        &provider,
+        url.as_deref(),
+        title.as_deref(),
+    )?;
     let _ = window.show();
     let _ = window.set_focus();
     Ok(())
@@ -281,7 +356,7 @@ pub async fn web_chat_probe(app: AppHandle, provider: String) -> WebChatProbe {
             generating: false,
             url: None,
             title: None,
-            hint: "窗口未打开，先点「打开」并登录。".into(),
+            hint: "网页版窗口未打开。先在设置中完成登录。".into(),
         };
     };
 
@@ -307,7 +382,7 @@ pub async fn web_chat_probe(app: AppHandle, provider: String) -> WebChatProbe {
             let hint = if composer {
                 "输入框正常，可以发送。"
             } else {
-                "没有找到输入框：请登录并打开一个对话。"
+                "没有找到输入框：请先在设置中登录。"
             };
             WebChatProbe {
                 open: true,
@@ -335,16 +410,21 @@ pub async fn web_chat_probe(app: AppHandle, provider: String) -> WebChatProbe {
 pub async fn web_chat_ask(
     app: AppHandle,
     provider: String,
+    url: Option<String>,
+    title: Option<String>,
     request_id: String,
     prompt: String,
     on_event: Channel<WebChatEvent>,
     registry: State<'_, WebChatRegistry>,
 ) -> Result<(), String> {
-    let (window, created) = ensure_window(&app, &provider)?;
-    if created {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    // Never reveal the window for a conversation: replies stream into the
+    // main window. Users who are not logged in open it from settings.
+    let (window, _) = ensure_window(
+        &app,
+        &provider,
+        url.as_deref(),
+        title.as_deref(),
+    )?;
 
     let token = CancellationToken::new();
     if let Ok(mut streams) = registry.0.lock() {
@@ -366,5 +446,36 @@ pub fn stop_web_chat(request_id: String, registry: State<'_, WebChatRegistry>) {
         if let Some(token) = streams.get(&request_id) {
             token.cancel();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_url_accepts_http_and_rejects_other_schemes() {
+        let url = web_url("test-https", Some("https://example.com/chat")).unwrap();
+        assert_eq!(url.scheme(), "https");
+        let url = web_url("test-http", Some("http://localhost:3000")).unwrap();
+        assert_eq!(url.scheme(), "http");
+
+        assert!(web_url("test-js", Some("javascript:alert(1)")).is_err());
+        assert!(web_url("test-file", Some("file:///C:/secret.txt")).is_err());
+        assert!(web_url("test-empty", Some("  ")).is_err());
+    }
+
+    #[test]
+    fn window_labels_are_safe() {
+        assert_eq!(label_for("gpt"), "webchat-gpt");
+        assert_eq!(label_for("member 1/../x"), "webchat-member1x");
+        assert_eq!(label_for("成员"), "webchat-member");
+    }
+
+    #[test]
+    fn titles_follow_the_configured_name() {
+        assert_eq!(window_title("gpt", None), "ChatGPT 网页版");
+        assert_eq!(window_title("gpt", Some("阿严")), "阿严 网页版");
+        assert_eq!(window_title("deepseek", Some("")), "网页版聊天");
     }
 }

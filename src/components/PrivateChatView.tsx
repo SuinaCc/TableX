@@ -11,18 +11,22 @@ import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { isConfigured } from '../services/providers'
 import { useAppStore } from '../stores/useAppStore'
-import { useChatStore } from '../stores/useChatStore'
+import { useChatStore, type PrivateChatMessage } from '../stores/useChatStore'
 import { useProviderStore } from '../stores/useProviderStore'
 import type { AgentId } from '../types'
 import { Avatar } from './Avatar'
 import { MessageRow } from './MessageRow'
 
+// Stable reference: a fresh `[]` inside the selector would re-render forever.
+const EMPTY_MESSAGES: PrivateChatMessage[] = []
+
 function PrivateChatInner({ agentId }: { agentId: AgentId }) {
   const agent = getAgent(agentId)
   const config = useProviderStore((state) => state.configs[agentId])
-  const messages = useChatStore(
-    (state) => state.conversations[agentId] ?? [],
+  const storedMessages = useChatStore(
+    (state) => state.conversations[agentId],
   )
+  const messages = storedMessages ?? EMPTY_MESSAGES
   const streaming = useChatStore((state) => Boolean(state.streaming[agentId]))
   const send = useChatStore((state) => state.send)
   const retry = useChatStore((state) => state.retry)
@@ -105,8 +109,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
             <p>
               {config?.mode === 'web'
                 ? t('private.webBadge')
-                : config?.model || agent.model}{' '}
-              · {agent.role}
+                : config?.model || agent.model}
             </p>
           </div>
         </div>
@@ -114,7 +117,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
           <button
             type="button"
             className="icon-btn"
-            onClick={openSettings}
+            onClick={() => openSettings()}
             title={t('private.settings')}
             aria-label={t('private.settings')}
           >
@@ -141,7 +144,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
               <button
                 type="button"
                 className="private-banner-action"
-                onClick={openSettings}
+                onClick={() => openSettings()}
               >
                 {t('private.setupAction')}
               </button>
@@ -182,7 +185,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
               <button
                 type="button"
                 className="private-banner-action"
-                onClick={openSettings}
+                onClick={() => openSettings()}
               >
                 {t('private.openSettings')}
               </button>

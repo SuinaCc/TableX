@@ -39,8 +39,10 @@ type ReleasePayload = {
   published_at?: unknown
 }
 
+export const UPDATE_REPO = 'SuinaCc/TableX'
+
 /** GitHub latest release; the Rust path avoids browser CORS in the app. */
-export async function checkUpdate(repo: string): Promise<UpdateInfo> {
+export async function checkUpdate(repo: string = UPDATE_REPO): Promise<UpdateInfo> {
   const target = repo.trim()
   if (!/^[\w.-]+\/[\w.-]+$/.test(target)) {
     throw new Error('仓库格式应为 owner/repo')

@@ -1,24 +1,38 @@
-import { X } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
+import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
+import { useProviderStore } from '../stores/useProviderStore'
+import { Avatar } from './Avatar'
 
 export function CreateRoomSheet() {
   const open = useAppStore((state) => state.createRoomOpen)
   const closeCreateRoom = useAppStore((state) => state.closeCreateRoom)
   const createRoom = useAppStore((state) => state.createRoom)
   const roomsBusy = useAppStore((state) => state.roomsBusy)
+  const models = useProviderStore((state) => state.models)
   const [title, setTitle] = useState('')
   const [goal, setGoal] = useState('')
   const [deliverable, setDeliverable] = useState('')
+  const [memberIds, setMemberIds] = useState<string[]>([])
 
   useEffect(() => {
     if (!open) return
     setTitle('')
     setGoal('')
     setDeliverable('')
+    setMemberIds(useProviderStore.getState().models.map((entry) => entry.id))
   }, [open])
+
+  const toggleMember = (id: string): void => {
+    setMemberIds((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id],
+    )
+  }
 
   useEffect(() => {
     if (!open) return
@@ -31,7 +45,7 @@ export function CreateRoomSheet() {
 
   const submit = (): void => {
     if (roomsBusy) return
-    void createRoom({ title, goal, deliverable })
+    void createRoom({ title, goal, deliverable, memberIds })
   }
 
   return (
@@ -111,6 +125,58 @@ export function CreateRoomSheet() {
                     maxLength={120}
                   />
                 </label>
+
+                <div className="provider-field">
+                  <div className="provider-field-head">
+                    <span className="provider-field-label">
+                      {t('createRoom.members')}
+                    </span>
+                    <span className="create-room-count">
+                      {memberIds.length} / {models.length}
+                    </span>
+                  </div>
+                  <div className="private-picker-list create-room-members">
+                    {models.map((entry) => {
+                      const selected = memberIds.includes(entry.id)
+                      const member = getAgent(entry.id)
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          aria-pressed={selected}
+                          className={`private-picker-item${selected ? ' is-selected' : ''}`}
+                          onClick={() => toggleMember(entry.id)}
+                        >
+                          <Avatar author={entry.id} size="sm" />
+                          <span className="private-picker-copy">
+                            <span className="private-picker-name">
+                              {member.name}
+                            </span>
+                            <span className="private-picker-model">
+                              {entry.model || member.model}
+                            </span>
+                          </span>
+                          {selected ? (
+                            <Check
+                              size={14}
+                              className="private-picker-icon is-check"
+                            />
+                          ) : (
+                            <Plus
+                              size={14}
+                              className="private-picker-icon"
+                            />
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {models.length === 0 ? (
+                    <div className="private-picker-empty">
+                      {t('createRoom.membersEmpty')}
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
               <div className="task-form-actions">

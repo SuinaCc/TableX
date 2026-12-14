@@ -172,6 +172,7 @@ export function Sidebar() {
   const setSearch = useAppStore((state) => state.setSearch)
   const rooms = useAppStore((state) => state.rooms)
   const openCreateRoom = useAppStore((state) => state.openCreateRoom)
+  const openPrivatePicker = useAppStore((state) => state.openPrivatePicker)
   const conversations = useChatStore((state) => state.conversations)
   const models = useProviderStore((state) => state.models)
   const usage = useUsageStore((state) => state.summary)
@@ -199,24 +200,26 @@ export function Sidebar() {
     setOverId(null)
   }
 
-  const livePrivateChats: RoomSummary[] = models.map((entry) => {
-    const chat: RoomSummary = {
-      id: `private-${entry.id}`,
-      kind: 'private',
-      title: entry.name,
-      subtitle: entry.model || '尚未开始对话',
-      time: '',
-      agentId: entry.id,
-    }
+  // Only started chats are listed; the picker starts new ones.
+  const livePrivateChats: RoomSummary[] = []
+  for (const entry of models) {
     const thread = conversations[entry.id]
-    const last = thread?.[thread.length - 1]
-    if (!last) return chat
+    if (!thread?.length) continue
+    const last = thread[thread.length - 1]
+    const subtitle = entry.model || '尚未开始对话'
     const preview =
       last.status === 'streaming' && !last.text.trim()
         ? t('private.replying')
-        : previewOf(last.text) || chat.subtitle
-    return { ...chat, subtitle: preview, time: last.time || chat.time }
-  })
+        : previewOf(last.text) || subtitle
+    livePrivateChats.push({
+      id: `private-${entry.id}`,
+      kind: 'private',
+      title: entry.name,
+      subtitle: preview,
+      time: last.time || '',
+      agentId: entry.id,
+    })
+  }
 
   const query = search.trim().toLowerCase()
   const matches = (text: string): boolean =>
@@ -255,12 +258,26 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-scroll">
-        {filteredPrivate.length > 0 ? (
+        {models.length > 0 ? (
           <section>
-            <div className="section-label">{t('nav.private')}</div>
+            <div className="section-label section-label-row">
+              <span>{t('nav.private')}</span>
+              <button
+                type="button"
+                className="section-add"
+                onClick={openPrivatePicker}
+                title={t('nav.startPrivate')}
+                aria-label={t('nav.startPrivate')}
+              >
+                <Plus size={12} />
+              </button>
+            </div>
             {filteredPrivate.map((chat) => (
               <PrivateItem key={chat.id} chat={chat} />
             ))}
+            {filteredPrivate.length === 0 && !query ? (
+              <div className="section-empty">{t('nav.noPrivate')}</div>
+            ) : null}
           </section>
         ) : null}
 

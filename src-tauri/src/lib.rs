@@ -144,6 +144,23 @@ fn save_room(
 }
 
 #[tauri::command]
+fn load_room_members(
+    database: State<'_, storage::Database>,
+    room_id: String,
+) -> Result<Option<Vec<String>>, String> {
+    storage::load_room_members(&database, &room_id)
+}
+
+#[tauri::command]
+fn save_room_members(
+    database: State<'_, storage::Database>,
+    room_id: String,
+    member_ids: Vec<String>,
+) -> Result<(), String> {
+    storage::save_room_members(&database, &room_id, &member_ids)
+}
+
+#[tauri::command]
 fn rename_room(
     database: State<'_, storage::Database>,
     room_id: String,
@@ -265,6 +282,8 @@ pub fn run() {
             usage_summary,
             list_rooms,
             save_room,
+            load_room_members,
+            save_room_members,
             rename_room,
             delete_room,
             reorder_rooms,

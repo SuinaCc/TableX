@@ -3,7 +3,12 @@
  *
  * Injected into the provider's web page. It only reads and drives the page's
  * own composer and messages; it does not touch cookies or credentials.
- * Selectors live here so a provider redesign can be fixed in one place.
+ *
+ * Every web model is the same shape: an editable composer and a transcript
+ * that echoes the prompt we just typed. Provider selectors are hints; the
+ * reply is located by finding the tail of the prompt in the page text and
+ * taking what follows. A site redesign (or a new site without any selectors)
+ * therefore needs no new reply code.
  */
 ;(() => {
   if (window.__TABLEX_WEB__) return
@@ -18,6 +23,8 @@
         ? 'gemini'
         : 'generic'
 
+  // Optional shortcuts. The generic engine works without them; keep entries
+  // here only while they make the common case faster or cleaner.
   const selectors = {
     claude: {
       composer: [
@@ -28,10 +35,12 @@
       send: [
         'button[aria-label*="Send message" i]',
         'button[aria-label*="Send" i]',
+        'button[aria-label*="发送"]',
         'fieldset button[type="submit"]',
       ],
       stop: [
         'button[aria-label*="Stop" i]',
+        'button[aria-label*="停止"]',
         '[data-testid="stop-button"]',
       ],
       assistant: [
@@ -43,19 +52,35 @@
       composer: [
         '#prompt-textarea',
         'textarea[data-testid="prompt-textarea"]',
+        '#mobile-composer-prompt',
+        'textarea[aria-label*="ChatGPT" i]',
+        'form textarea',
         '[contenteditable="true"][data-lexical-editor="true"]',
+        'div.ProseMirror[contenteditable="true"]',
+        '[contenteditable="true"]',
       ],
       send: [
         '[data-testid="send-button"]',
         '#composer-submit-button',
-        'button[aria-label="Send prompt"]',
         'button[aria-label*="Send" i]',
+        'button[aria-label*="发送"]',
+        'button:has([data-composer-send-icon])',
+        'button[type="submit"]',
       ],
       stop: [
         '[data-testid="stop-button"]',
         'button[aria-label*="Stop" i]',
+        'button[aria-label*="停止"]',
       ],
-      assistant: ['[data-message-author-role="assistant"]'],
+      assistant: [
+        '[data-message-author-role="assistant"]',
+        '[data-content-search-unit-key$=":assistant"]',
+        '[data-chatgpt-search-unit-key$=":assistant"]',
+        '[data-message-role="assistant"]',
+        '[data-markdown-text-style="assistant-message"]',
+        '[data-turn="assistant"]',
+        'article[data-turn="assistant"]',
+      ],
     },
     gemini: {
       composer: [
@@ -65,26 +90,46 @@
       ],
       send: [
         'button[aria-label*="Send" i]',
+        'button[aria-label*="发送"]',
         'button.send-button',
         'button[type="submit"]',
       ],
       stop: [
         'button[aria-label*="Stop" i]',
+        'button[aria-label*="停止"]',
         'button.stop',
       ],
       assistant: [
         'model-response .model-response-text',
         'model-response message-content',
         'message-content .markdown',
+        'model-response',
       ],
     },
     generic: {
-      composer: ['textarea', '[contenteditable="true"]'],
-      send: ['button[type="submit"]', 'button[aria-label*="Send" i]'],
+      composer: [
+        'textarea[placeholder*="message" i]:not([readonly])',
+        'textarea[placeholder*="ask" i]:not([readonly])',
+        'textarea[placeholder*="消息"]:not([readonly])',
+        'textarea[placeholder*="问"]:not([readonly])',
+        'textarea[aria-label*="prompt" i]:not([readonly])',
+        'textarea[aria-label*="message" i]:not([readonly])',
+        'textarea:not([readonly]):not([type="password"]):not([type="email"])',
+        '[contenteditable="true"][role="textbox"]',
+        '[contenteditable="true"]',
+      ],
+      send: [
+        'button[type="submit"]',
+        'button[aria-label*="Send" i]',
+        'button[aria-label*="发送"]',
+        'button[aria-label*="Submit" i]',
+      ],
       stop: ['button[aria-label*="Stop" i]'],
       assistant: [
         '[data-message-author-role="assistant"]',
         '[data-testid="assistant-message"]',
+        '[data-testid="message-content"]',
+        'model-response',
       ],
     },
   }
@@ -123,9 +168,386 @@
     return []
   }
 
-  function textOf(element) {
-    const raw = (element.innerText || element.textContent || '').trim()
-    return raw.replace(/\n{3,}/g, '\n\n')
+  function composer() {
+    const hinted = pick(selectors[provider].composer)
+    if (hinted) return hinted
+    if (provider === 'generic') return null
+    return pick(selectors.generic.composer)
+  }
+
+  function labelsOf(element) {
+    return [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.textContent || '',
+    ]
+      .map((label) => label.trim())
+      .filter(Boolean)
+  }
+
+  function matchesLabel(element, pattern) {
+    return labelsOf(element).some((label) => pattern.test(label))
+  }
+
+  function buttonByLabel(pattern) {
+    const buttons = Array.from(document.querySelectorAll('button, [role="button"]'))
+    for (let index = buttons.length - 1; index >= 0; index -= 1) {
+      const button = buttons[index]
+      if (!visible(button)) continue
+      if (matchesLabel(button, pattern)) return button
+    }
+    return null
+  }
+
+  function usable(button) {
+    return Boolean(
+      button &&
+        !button.disabled &&
+        button.getAttribute('aria-disabled') !== 'true',
+    )
+  }
+
+  function sendButton() {
+    const hinted = pick(selectors[provider].send)
+    if (usable(hinted)) return hinted
+    return buttonByLabel(/^(发送(消息)?|提交|send( message)?|submit)$/i)
+  }
+
+  function stopButton() {
+    const hinted = pick(selectors[provider].stop)
+    if (hinted) return hinted
+    return buttonByLabel(
+      /^(停止(回答|生成|响应|输出)?|停|stop( generating| responding| response| output)?|cancel|取消生成)$/i,
+    )
+  }
+
+  /** A site's own login wall must never receive the transcript as input. */
+  function loginWall() {
+    for (const element of document.querySelectorAll('[role="dialog"], dialog, form')) {
+      if (!visible(element)) continue
+      const password = element.querySelector('input[type="password"]')
+      if (password && visible(password)) return true
+    }
+    const region = mainRegion()
+    const email = region && region.querySelector('input[type="email"]')
+    return Boolean(email && visible(email))
+  }
+
+  // ---------------------------------------------------------------------
+  // Generic reply engine
+  // ---------------------------------------------------------------------
+
+  const SPEAKER_NAMES =
+    'ChatGPT|Claude|Gemini|Copilot|Grok|DeepSeek|Qwen|通义千问|文心一言|豆包|Kimi|GLM|智谱清言|MiniMax|元宝|Mistral'
+  const SPEAKER_SAID_RE = new RegExp(
+    '(^|\\n)\\s*(?:' + SPEAKER_NAMES + ')\\s*(?:说|said)\\s*[:：]?\\s*',
+    'gi',
+  )
+  const SPEAKER_LINE = new RegExp(
+    '^(?:' + SPEAKER_NAMES + ')\\s*(?:说|said)\\s*[:：]?$',
+    'i',
+  )
+  const SPEAKER_PREFIX = new RegExp(
+    '^(?:' + SPEAKER_NAMES + ')\\s*(?:说|said)\\s*[:：]\\s*',
+    'i',
+  )
+  const THINKING_LINE =
+    /^(?:已?思考(?:了)?.*|正在思考.*|思考中.*|thinking.*|thought for .*|reasoning.*|正在搜索.*|搜索中.*|searching.*|正在浏览.*|browsing.*|正在分析.*|analyzing.*|正在生成.*|generating.*|显示思路|显示思考过程|思路展开|show thinking|show thoughts)$/i
+
+  const CHROME_LINES = new Set([
+    '复制',
+    '复制回答',
+    '复制代码',
+    '重新生成',
+    '重新回答',
+    '重新生成回答',
+    '分享',
+    '共享',
+    '导出',
+    '导出到文档',
+    '朗读',
+    '听取回答',
+    '编辑',
+    '更多',
+    '查看来源',
+    '来源',
+    '显示更多',
+    '展开',
+    '收起',
+    '停止',
+    '停止生成',
+    '停止回答',
+    '赞',
+    '踩',
+    '喜欢',
+    '不喜欢',
+    '有帮助',
+    '没帮助',
+    '上一条',
+    '下一条',
+    '反馈',
+    '报告',
+    '重试',
+    '已复制',
+    'copy',
+    'copy code',
+    'copy response',
+    'regenerate',
+    'regenerate response',
+    'share',
+    'edit',
+    'read aloud',
+    'listen',
+    'more',
+    'sources',
+    'show more',
+    'stop',
+    'stop generating',
+    'good response',
+    'bad response',
+    'helpful',
+    'not helpful',
+    'export',
+    'export to docs',
+    'previous',
+    'next',
+    'feedback',
+    'report',
+    'retry',
+  ])
+
+  // Shown below the conversation; always the end of the answer.
+  const DISCLAIMERS = [
+    'chatgpt 可能会出错',
+    'chatgpt can make mistakes',
+    'gemini 可能会出错',
+    'gemini can make mistakes',
+    'gemini 是一款 ai 工具',
+    'gemini is ai',
+    'claude 可能会出错',
+    'claude can make mistakes',
+    'claude can still make mistakes',
+    '到目前为止，这段对话对你有帮助吗',
+    'was this conversation helpful',
+  ]
+
+  function isChromeLine(line) {
+    return CHROME_LINES.has(line.trim().toLowerCase())
+  }
+
+  function isDisclaimerLine(line) {
+    const lower = line.trim().toLowerCase()
+    return DISCLAIMERS.some((prefix) => lower.startsWith(prefix))
+  }
+
+  function isTerminalLine(line) {
+    return isChromeLine(line) || isDisclaimerLine(line)
+  }
+
+  /** Controls at the end of the answer, not the copy buttons inside it. */
+  function endOfAnswer(lines) {
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!isTerminalLine(lines[index])) continue
+      let restIsChrome = true
+      for (let next = index + 1; next < lines.length; next += 1) {
+        if (!lines[next].trim()) continue
+        if (!isTerminalLine(lines[next])) {
+          restIsChrome = false
+          break
+        }
+      }
+      if (restIsChrome) return index
+    }
+    return lines.length
+  }
+
+  function cleanReply(raw) {
+    let lines = raw.replace(/\r\n?/g, '\n').split('\n')
+
+    let start = 0
+    while (start < lines.length) {
+      const line = lines[start].trim()
+      if (
+        !line ||
+        SPEAKER_LINE.test(line) ||
+        THINKING_LINE.test(line) ||
+        isChromeLine(line)
+      ) {
+        start += 1
+        continue
+      }
+      break
+    }
+    lines = lines.slice(start)
+    if (lines.length) lines[0] = lines[0].replace(SPEAKER_PREFIX, '')
+
+    let cut = lines.length
+    for (let index = 1; index < lines.length; index += 1) {
+      if (isDisclaimerLine(lines[index])) {
+        cut = index
+        break
+      }
+    }
+    const end = Math.min(cut, endOfAnswer(lines))
+    const text = lines.slice(0, end).join('\n').trim()
+    return text.replace(/\n{3,}/g, '\n\n')
+  }
+
+  function mainRegion() {
+    for (const selector of ['main', '[role="main"]']) {
+      const element = document.querySelector(selector)
+      if (element && visible(element)) return element
+    }
+
+    let best = null
+    let bestArea = 0
+    for (const element of document.querySelectorAll('div, section')) {
+      if (!visible(element)) continue
+      const style = getComputedStyle(element)
+      if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') continue
+      const rect = element.getBoundingClientRect()
+      if (rect.width < 240 || rect.height < 240) continue
+      const area = rect.width * rect.height
+      if (area > bestArea) {
+        best = element
+        bestArea = area
+      }
+    }
+    return best || document.body
+  }
+
+  function normalizeForMatch(value) {
+    return value
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+      .replace(/[*_`~]/g, '')
+      .replace(/^\s*[#>\-+•]+\s*/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+
+  function composerHasPrompt() {
+    const box = composer()
+    if (!box) return false
+    const value = (box.value !== undefined ? box.value : box.innerText || '').trim()
+    if (!value) return false
+    return normalizeForMatch(value) === normalizeForMatch(currentPrompt)
+  }
+
+  function lastSpeakerLabel(raw) {
+    SPEAKER_SAID_RE.lastIndex = 0
+    let last = -1
+    let match
+    while ((match = SPEAKER_SAID_RE.exec(raw)) !== null) {
+      last = match.index
+      if (match[0].length === 0) SPEAKER_SAID_RE.lastIndex += 1
+    }
+    return last
+  }
+
+  function markdownLite(line) {
+    return line
+      .replace(/^[#>*\-+•\s]+/, '')
+      .replace(/[*_`~]/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .trim()
+  }
+
+  function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+
+  /** Last line-start match of `text` before `limit` and after `floor`. */
+  function lastMatchEnd(raw, text, limit, floor) {
+    const chars = Array.from(text).filter(
+      (ch) => ch && !/[\s\u200b\u200c\u200d\ufeff]/.test(ch),
+    )
+    if (!chars.length) return -1
+    let pattern
+    try {
+      pattern = chars.map((ch) => escapeRegExp(ch)).join('\\s*')
+    } catch (error) {
+      return -1
+    }
+    let re
+    try {
+      re = new RegExp('(?:^|\\n)[\\s>*•\\-]*' + pattern, 'g')
+    } catch (error) {
+      return -1
+    }
+    let last = -1
+    let match
+    while ((match = re.exec(raw)) !== null) {
+      if (match.index >= limit) break
+      const end = match.index + match[0].length
+      if (end > floor) last = end
+      if (match[0].length === 0) re.lastIndex += 1
+    }
+    return last
+  }
+
+  /**
+   * The last line of the prompt that appears in the page. Usually the final
+   * line of the composed prompt; if a long bubble is clipped, the latest line
+   * that is still present wins.
+   */
+  function anchorAt(raw, limit, floor) {
+    const lines = currentPrompt
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    let tried = 0
+    for (let index = lines.length - 1; index >= 0 && tried < 12; index -= 1) {
+      const line = lines[index]
+      if (line.length < 4) continue
+      const clipped = line.slice(0, 80)
+      const variants = [clipped]
+      const lite = markdownLite(clipped)
+      if (lite && lite !== clipped) variants.push(lite)
+      for (const variant of variants) {
+        if (variant.length < 4) continue
+        const at = lastMatchEnd(raw, variant, limit, floor)
+        if (at >= 0) return at
+      }
+      tried += 1
+    }
+    return -1
+  }
+
+  function promptAnchor() {
+    if (!currentPrompt) return null
+    if (composerHasPrompt()) return null
+    const region = mainRegion()
+    const raw = (region.innerText || '').replace(/\r\n?/g, '\n')
+    if (!raw) return null
+
+    const labelAt = lastSpeakerLabel(raw)
+    let at = anchorAt(raw, labelAt >= 0 ? labelAt : raw.length, lastTurnAt)
+    if (at < 0 && labelAt >= 0) {
+      at = anchorAt(raw, raw.length, lastTurnAt)
+    }
+    if (at < 0) return null
+
+    const text = cleanReply(raw.slice(at))
+    return { count: askGeneration * 1_000_000 + text.length, text }
+  }
+
+  /** Older layouts name the assistant turn in the text ("Gemini 说："). */
+  function speakerFallback() {
+    const region = mainRegion()
+    const raw = (region.innerText || '').replace(/\r\n?/g, '\n')
+    SPEAKER_SAID_RE.lastIndex = 0
+    let at = -1
+    let count = 0
+    let match
+    while ((match = SPEAKER_SAID_RE.exec(raw)) !== null) {
+      at = match.index + match[0].length
+      count += 1
+      if (match[0].length === 0) SPEAKER_SAID_RE.lastIndex += 1
+    }
+    if (at < 0) return null
+    const text = cleanReply(raw.slice(at))
+    if (!text) return null
+    return { count, text }
   }
 
   function assistantNodes() {
@@ -136,16 +558,33 @@
     )
   }
 
-  function composer() {
-    return pick(selectors[provider].composer)
+  function textOf(element) {
+    const raw = (element.innerText || element.textContent || '').trim()
+    return cleanReply(raw)
   }
 
-  function sendButton() {
-    return pick(selectors[provider].send)
-  }
+  // State of the generic engine. The generation makes the count grow with
+  // every send, so the Rust side sees a new turn even when the text is equal.
+  let currentPrompt = ''
+  let askGeneration = 0
+  let sendAt = 0
+  let lastTurnAt = 0
+  let baselineSelectorCount = 0
+  let baselineSelectorText = ''
+  let baselineSpeakerCount = 0
+  let baselineSpeakerText = ''
 
-  function stopButton() {
-    return pick(selectors[provider].stop)
+  function clickWhenReady(element, tries) {
+    const button = sendButton()
+    if (usable(button)) {
+      button.click()
+      return
+    }
+    if (tries <= 0) {
+      pressEnter(element)
+      return
+    }
+    setTimeout(() => clickWhenReady(element, tries - 1), 150)
   }
 
   function typeInto(element, value) {
@@ -208,37 +647,87 @@
     }
   }
 
-  function clickWhenReady(element, tries) {
-    const button = sendButton()
-    if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') {
-      button.click()
-      return
-    }
-    if (tries <= 0) {
-      pressEnter(element)
-      return
-    }
-    setTimeout(() => clickWhenReady(element, tries - 1), 150)
-  }
-
   const api = {
     provider,
     read() {
-      const nodes = assistantNodes()
+      let count = 0
+      let text = ''
+
+      const anchor = promptAnchor()
+      if (anchor) {
+        count = anchor.count
+        text = anchor.text
+      } else if (Date.now() - sendAt > 15000) {
+        // Usually the prompt text is on the page and the anchor above wins.
+        // These paths are only for layouts that render the transcript in a
+        // way innerText cannot see; snapshots keep the previous turn out.
+        const nodes = assistantNodes()
+        if (nodes.length) {
+          const last = textOf(nodes[nodes.length - 1])
+          if (nodes.length > baselineSelectorCount || last !== baselineSelectorText) {
+            count = nodes.length
+            text = last
+          }
+        }
+        if (!text) {
+          const speaker = speakerFallback()
+          if (
+            speaker &&
+            (speaker.count > baselineSpeakerCount ||
+              speaker.text !== baselineSpeakerText)
+          ) {
+            count = speaker.count
+            text = speaker.text
+          }
+        }
+      }
+
       return {
-        composer: Boolean(composer()),
-        count: nodes.length,
-        text: nodes.length ? textOf(nodes[nodes.length - 1]) : '',
+        composer: Boolean(composer()) && !loginWall(),
+        count,
+        text,
         generating: Boolean(stopButton()),
         url: location.href,
         title: document.title,
       }
     },
     send(prompt) {
+      if (loginWall()) {
+        return { ok: false, error: 'login-required' }
+      }
       const element = composer()
       if (!element) {
         return { ok: false, error: 'composer-missing' }
       }
+
+      // Snapshot the previous turn before typing, so no fallback can report
+      // an old reply as the answer to this prompt.
+      const nodes = assistantNodes()
+      baselineSelectorCount = nodes.length
+      baselineSelectorText = nodes.length
+        ? textOf(nodes[nodes.length - 1])
+        : ''
+      const previous = speakerFallback()
+      baselineSpeakerCount = previous ? previous.count : 0
+      baselineSpeakerText = previous ? previous.text : ''
+
+      // Remember where the previous turn ended. The new prompt bubble must
+      // appear beyond it; otherwise a line shared by every prompt could
+      // anchor on the previous turn and report its reply.
+      lastTurnAt = 0
+      if (currentPrompt) {
+        const region = mainRegion()
+        const raw = (region.innerText || '').replace(/\r\n?/g, '\n')
+        const labelAt = lastSpeakerLabel(raw)
+        let at = anchorAt(raw, labelAt >= 0 ? labelAt : raw.length, 0)
+        if (at < 0 && labelAt >= 0) at = anchorAt(raw, raw.length, 0)
+        if (at >= 0) lastTurnAt = at
+      }
+
+      currentPrompt = prompt
+      askGeneration += 1
+      sendAt = Date.now()
+
       typeInto(element, prompt)
       const typed = (
         element.value !== undefined ? element.value : element.innerText || ''
@@ -247,6 +736,15 @@
         return { ok: false, error: 'composer-empty' }
       }
       setTimeout(() => clickWhenReady(element, 20), 120)
+
+      // If the click did not clear the composer, Enter is the reliable submit
+      // on every chat site we support.
+      setTimeout(() => {
+        if (!composerHasPrompt()) return
+        const box = composer()
+        if (box) pressEnter(box)
+      }, 1800)
+
       return { ok: true }
     },
     stop() {

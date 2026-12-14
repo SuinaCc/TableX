@@ -14,7 +14,7 @@ import type {
   View,
   WhiteboardItem,
 } from '../types'
-import { currentMembers, getAgent } from '../data/cast'
+import { getAgent } from '../data/cast'
 import { blankTask, roomSeeds } from '../data/rooms'
 import { t } from '../i18n/zh'
 import {
@@ -28,12 +28,14 @@ import {
   ensureRooms,
   listRoomEntries,
   listRoomRuns,
+  loadRoomMembers,
   loadRoomRun,
   loadRoomRunById,
   loadRoomTask,
   renameRoomRecord,
   reorderRoomRecords,
   saveRoomArtifact,
+  saveRoomMembers,
   saveRoomRecord,
   saveRoomRun,
   saveRoomTask,
@@ -60,7 +62,6 @@ type Prefs = {
   monthlyBudgetCny?: number
   roomId?: string
   autoUpdate?: boolean
-  updateRepo?: string
   lastUpdateCheck?: string
 }
 
@@ -68,6 +69,8 @@ export type CreateRoomInput = {
   title: string
   goal: string
   deliverable?: string
+  /** Members to seat at the new table; defaults to all saved models. */
+  memberIds?: AgentId[]
 }
 
 type AppState = {
@@ -76,6 +79,8 @@ type AppState = {
   rooms: RoomEntry[]
   roomsBusy: boolean
   createRoomOpen: boolean
+  privatePickerOpen: boolean
+  invitePickerOpen: boolean
   adminRoomId: string | null
   theme: ThemeMode
   reduceTransparency: boolean
@@ -83,13 +88,14 @@ type AppState = {
   accent: AccentId
   monthlyBudgetCny: number
   autoUpdate: boolean
-  updateRepo: string
   lastUpdateCheck: string
   autoStart: boolean
   autoStartLoaded: boolean
   updateInfo: UpdateInfo | null
   updateBusy: boolean
   settingsOpen: boolean
+  /** Member whose card the settings sheet should open. */
+  settingsModelId: string | null
   paletteOpen: boolean
   inspectorOpen: boolean
   inspectorTab: InspectorTab
@@ -108,6 +114,7 @@ type AppState = {
   whiteboard: WhiteboardItem[]
   budgetUsed: number
   phaseIndex: number
+  roomMembers: AgentId[]
 
   taskSpec: TaskSpec
   runStatus: RunStatus
@@ -131,13 +138,13 @@ type AppState = {
   setAccent: (accent: AccentId) => void
   setMonthlyBudget: (value: number) => void
   setAutoUpdate: (value: boolean) => void
-  setUpdateRepo: (value: string) => void
   loadAutoStart: () => Promise<void>
   setAutoStart: (value: boolean) => Promise<void>
   checkUpdates: (silent?: boolean) => Promise<void>
   autoCheckUpdates: () => Promise<void>
-  openSettings: () => void
+  openSettings: (modelId?: string) => void
   closeSettings: () => void
+  clearSettingsModelId: () => void
   openPalette: () => void
   closePalette: () => void
   togglePalette: () => void
@@ -160,6 +167,12 @@ type AppState = {
   createRoom: (input: CreateRoomInput) => Promise<void>
   openCreateRoom: () => void
   closeCreateRoom: () => void
+  openPrivatePicker: () => void
+  closePrivatePicker: () => void
+  openInvitePicker: () => void
+  closeInvitePicker: () => void
+  inviteMember: (memberId: AgentId) => Promise<void>
+  removeRoomMember: (memberId: AgentId) => Promise<void>
   openRoomAdmin: (roomId: string) => void
   closeRoomAdmin: () => void
   renameRoom: (roomId: string, title: string) => Promise<void>
@@ -201,24 +214,36 @@ function escapeRegExp(value: string): string {
 }
 
 /** Explicit @mention wins; otherwise keep the previous follow-up responder. */
-function mentionedAgent(text: string): AgentId | null {
+function mentionedAgent(text: string, members: AgentId[]): AgentId | null {
   const lower = text.toLowerCase()
-  for (const member of currentMembers()) {
-    const aliases = [member.name, member.id]
+  for (const id of members) {
+    const member = getAgent(id)
+    const aliases = [member.name, id]
     for (const alias of aliases) {
       if (!alias.trim()) continue
       const pattern = new RegExp(
         `@${escapeRegExp(alias.toLowerCase())}(?![\\p{L}\\p{N}_-])`,
         'u',
       )
-      if (pattern.test(lower)) return member.id
+      if (pattern.test(lower)) return id
     }
   }
   return null
 }
 
-function followUpAgent(text: string, last: AgentId | null): AgentId {
-  return mentionedAgent(text) ?? last ?? currentMembers()[0]?.id ?? 'claude'
+function followUpAgent(
+  text: string,
+  last: AgentId | null,
+  members: AgentId[],
+): AgentId | null {
+  const mentioned = mentionedAgent(text, members)
+  if (mentioned) return mentioned
+  if (last && members.includes(last)) return last
+  return members[0] ?? null
+}
+
+function defaultRoomMembers(): AgentId[] {
+  return useProviderStore.getState().models.map((entry) => entry.id)
 }
 
 function quoteOf(text?: string): string | undefined {
@@ -282,14 +307,12 @@ const initialBudget =
     ? Math.min(100_000, Math.round(prefs.monthlyBudgetCny))
     : MONTHLY_BUDGET_CNY
 const initialAutoUpdate = prefs.autoUpdate !== false
-const initialUpdateRepo =
-  typeof prefs.updateRepo === 'string' ? prefs.updateRepo.trim() : ''
 const initialLastUpdateCheck =
   typeof prefs.lastUpdateCheck === 'string' ? prefs.lastUpdateCheck : ''
 const savedRoomId =
   typeof prefs.roomId === 'string' && prefs.roomId.trim()
     ? prefs.roomId
-    : 'product-review'
+    : roomSeeds[0]?.id ?? 'tutorial'
 const initialView: View = (() => {
   const raw = params?.get('view')
   if (raw?.startsWith('private-')) {
@@ -384,6 +407,7 @@ function resetRoomState(room: RoomEntry | undefined): Partial<AppState> {
     whiteboard: [],
     budgetUsed: 0,
     phaseIndex: -1,
+    roomMembers: defaultRoomMembers(),
     taskSpec: cloneTask(
       room?.task ?? blankTask(room?.title ?? '未命名圆桌'),
     ),
@@ -403,6 +427,7 @@ function resetRoomState(room: RoomEntry | undefined): Partial<AppState> {
     whiteboardUnread: false,
     deliverableUnread: false,
     inspectorTab: 'task',
+    invitePickerOpen: false,
   }
 }
 
@@ -417,6 +442,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   rooms: seedEntries(),
   roomsBusy: false,
   createRoomOpen: false,
+  privatePickerOpen: false,
+  invitePickerOpen: false,
   adminRoomId: null,
   theme: initialTheme,
   reduceTransparency: initialReduceTransparency,
@@ -424,13 +451,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   accent: initialAccent,
   monthlyBudgetCny: initialBudget,
   autoUpdate: initialAutoUpdate,
-  updateRepo: initialUpdateRepo,
   lastUpdateCheck: initialLastUpdateCheck,
   autoStart: false,
   autoStartLoaded: false,
   updateInfo: null,
   updateBusy: false,
   settingsOpen: initialSettingsOpen,
+  settingsModelId: null,
   paletteOpen: false,
   inspectorOpen: initialInspectorOpen,
   inspectorTab: 'task',
@@ -449,6 +476,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   whiteboard: [],
   budgetUsed: 0,
   phaseIndex: -1,
+  roomMembers: defaultRoomMembers(),
 
   taskSpec: cloneTask(
     roomSeeds.find((seed) => seed.id === initialRoomId)?.task ??
@@ -514,12 +542,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ autoUpdate: value })
   },
 
-  setUpdateRepo: (value) => {
-    const updateRepo = value.trim()
-    persistPrefs({ updateRepo })
-    set({ updateRepo })
-  },
-
   loadAutoStart: async () => {
     try {
       const enabled = await autostartStatus()
@@ -539,15 +561,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   checkUpdates: async (silent = false) => {
-    const repo = get().updateRepo.trim()
-    if (!repo) {
-      if (!silent) get().showToast(t('settings.updateRepoEmpty'))
-      return
-    }
     if (get().updateBusy) return
     set({ updateBusy: true })
     try {
-      const updateInfo = await checkUpdate(repo)
+      const updateInfo = await checkUpdate()
       const lastUpdateCheck = new Date().toISOString()
       persistPrefs({ lastUpdateCheck })
       set({ updateInfo, lastUpdateCheck })
@@ -569,7 +586,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   autoCheckUpdates: async () => {
     if (!get().autoUpdate) return
-    if (!get().updateRepo.trim()) return
     const last = Date.parse(get().lastUpdateCheck)
     if (Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
       return
@@ -581,17 +597,88 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  openSettings: () => set({ settingsOpen: true }),
-  closeSettings: () => set({ settingsOpen: false }),
+  openSettings: (modelId) =>
+    set({ settingsOpen: true, settingsModelId: modelId ?? null }),
+  closeSettings: () => set({ settingsOpen: false, settingsModelId: null }),
+  clearSettingsModelId: () => set({ settingsModelId: null }),
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
   togglePalette: () => set({ paletteOpen: !get().paletteOpen }),
   setSearch: (search) => set({ search }),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
   toggleInspector: () => set({ inspectorOpen: !get().inspectorOpen }),
-  openCreateRoom: () => set({ createRoomOpen: true, adminRoomId: null }),
+  openCreateRoom: () =>
+    set({
+      createRoomOpen: true,
+      adminRoomId: null,
+      privatePickerOpen: false,
+      invitePickerOpen: false,
+    }),
   closeCreateRoom: () => set({ createRoomOpen: false }),
-  openRoomAdmin: (roomId) => set({ adminRoomId: roomId, createRoomOpen: false }),
+  openPrivatePicker: () =>
+    set({
+      privatePickerOpen: true,
+      createRoomOpen: false,
+      adminRoomId: null,
+      invitePickerOpen: false,
+    }),
+  closePrivatePicker: () => set({ privatePickerOpen: false }),
+  openInvitePicker: () => {
+    if (get().runStatus === 'running' || get().followUpBusy) {
+      get().showToast(t('room.rosterBusy'))
+      return
+    }
+    set({
+      invitePickerOpen: true,
+      createRoomOpen: false,
+      privatePickerOpen: false,
+      adminRoomId: null,
+    })
+  },
+  closeInvitePicker: () => set({ invitePickerOpen: false }),
+  inviteMember: async (memberId) => {
+    const state = get()
+    if (state.runStatus === 'running' || state.followUpBusy) {
+      state.showToast(t('room.rosterBusy'))
+      return
+    }
+    const models = useProviderStore.getState().models
+    if (!models.some((entry) => entry.id === memberId)) return
+    if (state.roomMembers.includes(memberId)) return
+    const roomMembers = [...state.roomMembers, memberId]
+    set({ roomMembers })
+    try {
+      await saveRoomMembers(state.activeRoomId, roomMembers)
+      get().showToast(t('room.memberInvited'))
+    } catch {
+      set({ roomMembers: state.roomMembers })
+      get().showToast(t('room.rosterFailed'))
+    }
+  },
+  removeRoomMember: async (memberId) => {
+    const state = get()
+    if (state.runStatus === 'running' || state.followUpBusy) {
+      state.showToast(t('room.rosterBusy'))
+      return
+    }
+    if (!state.roomMembers.includes(memberId)) return
+    const roomMembers = state.roomMembers.filter((id) => id !== memberId)
+    set({ roomMembers })
+    try {
+      await saveRoomMembers(state.activeRoomId, roomMembers)
+      get().showToast(t('room.memberRemoved'))
+    } catch {
+      set({ roomMembers: state.roomMembers })
+      get().showToast(t('room.rosterFailed'))
+    }
+  },
+  openRoomAdmin: (roomId) =>
+    set({
+      adminRoomId: roomId,
+      createRoomOpen: false,
+      privatePickerOpen: false,
+      invitePickerOpen: false,
+    }),
   closeRoomAdmin: () => set({ adminRoomId: null }),
 
   setInspectorTab: (tab) => {
@@ -678,7 +765,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!state.roomHydrated) await get().hydrateRoom()
 
     const configs = useProviderStore.getState().configs
-    const agent = followUpAgent(question, state.lastFollowUpAgent)
+    const members = get().roomMembers.filter((id) => configs[id] !== undefined)
+    const agent = followUpAgent(
+      question,
+      get().lastFollowUpAgent ?? state.lastFollowUpAgent,
+      members,
+    )
+    if (!agent) {
+      get().showToast(t('room.needMembers'))
+      get().openInvitePicker()
+      return
+    }
     const config = configs[agent]
     if (!isConfigured(config)) {
       get().showToast(`请先在设置中配置 ${agentName(agent)}`)
@@ -981,11 +1078,26 @@ export const useAppStore = create<AppState>((set, get) => ({
         updatedAt: stamp,
       })
       await saveRoomTask(taskSpec, roomId)
+      const models = useProviderStore.getState().models
+      const allowed = new Set(models.map((model) => model.id))
+      const memberIds = [
+        ...new Set(
+          input.memberIds ?? models.map((model) => model.id),
+        ),
+      ].filter((id) => allowed.has(id))
+      let rosterSaved = true
+      try {
+        await saveRoomMembers(roomId, memberIds)
+      } catch {
+        rosterSaved = false
+      }
       const entries = await listRoomEntries()
       set({ rooms: entries })
       await get().switchRoom(roomId)
       get().closeCreateRoom()
-      get().showToast(t('createRoom.created'))
+      get().showToast(
+        t(rosterSaved ? 'createRoom.created' : 'room.rosterFailed'),
+      )
     } catch {
       get().showToast(t('createRoom.failed'))
     }
@@ -1085,13 +1197,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const roomId = get().activeRoomId
     const seq = ++roomLoadSeq
     try {
-      const [storedTask, run] = await Promise.all([
+      const [storedTask, run, storedMembers] = await Promise.all([
         loadRoomTask(roomId),
         loadRoomRun(roomId),
+        loadRoomMembers(roomId).catch(() => undefined),
       ])
       if (seq !== roomLoadSeq || get().activeRoomId !== roomId) return
+      const roomMembers = storedMembers ?? defaultRoomMembers()
+      if (storedMembers === null) {
+        void saveRoomMembers(roomId, roomMembers).catch(() => {})
+      }
       if (!run) {
-        if (storedTask) set({ taskSpec: storedTask })
+        set({
+          roomMembers,
+          ...(storedTask ? { taskSpec: storedTask } : {}),
+        })
       } else {
         const messages = [...run.events]
         let status = run.status
@@ -1109,6 +1229,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           messages.filter((message) => message.kind === 'phase').length - 1,
         )
         set({
+          roomMembers,
           taskSpec: storedTask ?? run.task,
           runId: run.runId,
           runStatus: status,
@@ -1254,17 +1375,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const provider = useProviderStore.getState()
     const configs = provider.configs
-    const participants = provider.models
-      .map((entry) => entry.id)
-      .filter((id) => isConfigured(configs[id]))
+    const modelIds = new Set(provider.models.map((entry) => entry.id))
+    const roster = get().roomMembers.filter((id) => modelIds.has(id))
+    if (roster.length === 0) {
+      get().showToast(t('room.needMembers'))
+      get().openInvitePicker()
+      return
+    }
+    const participants = roster.filter((id) => isConfigured(configs[id]))
     if (participants.length === 0) {
-      get().showToast('请先在设置中配置模型')
+      get().showToast(t('room.needMemberConfig'))
       get().openSettings()
       return
     }
-    const missing = provider.models
-      .filter((entry) => !participants.includes(entry.id))
-      .map((entry) => entry.name)
+    const missing = roster
+      .filter((id) => !isConfigured(configs[id]))
+      .map((id) => getAgent(id).name)
     if (missing.length > 0) {
       get().showToast(`跳过未配置成员：${missing.join(' / ')}`)
     }

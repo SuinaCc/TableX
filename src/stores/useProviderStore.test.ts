@@ -104,13 +104,24 @@ describe('model library', () => {
     expect(configs['m-gpt'].secretId).toBe('m-gpt')
   })
 
-  it('enables web mode by vendor preset, not by member id', () => {
+  it('enables web mode for any model with a web URL', () => {
     const models = [
       entry({ id: 'm-a', preset: 'anthropic', mode: 'web' }),
       entry({ id: 'm-b', preset: 'deepseek', mode: 'web' }),
+      entry({
+        id: 'm-c',
+        preset: 'custom',
+        mode: 'web',
+        webUrl: ' https://chat.example.com/ ',
+      }),
+      entry({ id: 'm-d', preset: 'custom', mode: 'web' }),
     ]
     const configs = configsFromModels(models)
     expect(configs['m-a'].mode).toBe('web')
-    expect(configs['m-b'].mode).toBe('api')
+    expect(configs['m-a'].webUrl).toBe('https://claude.ai/new')
+    expect(configs['m-b'].mode).toBe('web')
+    expect(configs['m-b'].webUrl).toBe('https://chat.deepseek.com/')
+    expect(configs['m-c'].webUrl).toBe('https://chat.example.com/')
+    expect(configs['m-d'].webUrl).toBe('')
   })
 })

@@ -3,6 +3,8 @@ import { useEffect } from 'react'
 import { CommandPalette } from './components/CommandPalette'
 import { CreateRoomSheet } from './components/CreateRoomSheet'
 import { Inspector } from './components/Inspector'
+import { InviteMemberSheet } from './components/InviteMemberSheet'
+import { PrivateChatSheet } from './components/PrivateChatSheet'
 import { PrivateChatView } from './components/PrivateChatView'
 import { RoomAdminSheet } from './components/RoomAdminSheet'
 import { RoomView } from './components/RoomView'
@@ -119,6 +121,8 @@ export default function App() {
         <SettingsSheet />
         <TaskSheet />
         <CreateRoomSheet />
+        <PrivateChatSheet />
+        <InviteMemberSheet />
         <RoomAdminSheet />
         <Toast />
       </div>

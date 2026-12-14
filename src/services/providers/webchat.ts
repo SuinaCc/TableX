@@ -1,4 +1,3 @@
-import type { WebChatSite } from './presets'
 import { ProviderError, type StreamRequest } from './types'
 
 type WebChatEvent = {
@@ -34,25 +33,30 @@ async function tauriCore() {
   return import('@tauri-apps/api/core')
 }
 
-export async function openWebChatWindow(site: WebChatSite): Promise<void> {
+/** Open (or show) the logged-in web window for a member. */
+export async function openWebChatWindow(
+  provider: string,
+  url: string,
+  title?: string,
+): Promise<void> {
   const { invoke } = await tauriCore()
-  await invoke('open_web_chat', { provider: site })
+  await invoke('open_web_chat', { provider, url, title })
 }
 
-export async function closeWebChatWindow(site: WebChatSite): Promise<void> {
+export async function closeWebChatWindow(provider: string): Promise<void> {
   const { invoke } = await tauriCore()
-  await invoke('close_web_chat', { provider: site })
+  await invoke('close_web_chat', { provider })
 }
 
-export async function webChatStatus(site: WebChatSite): Promise<WebChatStatus> {
+export async function webChatStatus(provider: string): Promise<WebChatStatus> {
   const { invoke } = await tauriCore()
-  return invoke<WebChatStatus>('web_chat_status', { provider: site })
+  return invoke<WebChatStatus>('web_chat_status', { provider })
 }
 
 /** Check the open web window for a usable composer (selector health). */
-export async function probeWebChat(site: WebChatSite): Promise<WebChatProbe> {
+export async function probeWebChat(provider: string): Promise<WebChatProbe> {
   const { invoke } = await tauriCore()
-  return invoke<WebChatProbe>('web_chat_probe', { provider: site })
+  return invoke<WebChatProbe>('web_chat_probe', { provider })
 }
 
 function toWebChatError(error: unknown): ProviderError {
@@ -79,7 +83,8 @@ export function webPromptFrom(request: StreamRequest): string {
 }
 
 export async function streamViaWebChat(
-  site: WebChatSite,
+  provider: string,
+  url: string,
   request: StreamRequest,
 ): Promise<void> {
   const { invoke, Channel } = await tauriCore()
@@ -111,7 +116,8 @@ export async function streamViaWebChat(
 
   try {
     await invoke('web_chat_ask', {
-      provider: site,
+      provider,
+      url,
       requestId,
       prompt: webPromptFrom(request),
       onEvent: channel,

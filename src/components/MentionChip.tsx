@@ -14,8 +14,7 @@ export function MentionChip({ target }: { target: MentionTarget }) {
   }
 
   const profile = target === 'you' ? self : getAgent(target)
-  const title =
-    target === 'you' ? '你' : `${profile.name} · ${getAgent(target).role}`
+  const title = profile.name
 
   return (
     <span

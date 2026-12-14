@@ -48,14 +48,11 @@ export function SettingsSheet() {
   const setAutoStart = useAppStore((state) => state.setAutoStart)
   const autoUpdate = useAppStore((state) => state.autoUpdate)
   const setAutoUpdate = useAppStore((state) => state.setAutoUpdate)
-  const updateRepo = useAppStore((state) => state.updateRepo)
-  const setUpdateRepo = useAppStore((state) => state.setUpdateRepo)
   const updateInfo = useAppStore((state) => state.updateInfo)
   const updateBusy = useAppStore((state) => state.updateBusy)
   const checkUpdates = useAppStore((state) => state.checkUpdates)
   const usage = useUsageStore((state) => state.summary)
   const [budgetDraft, setBudgetDraft] = useState(String(monthlyBudgetCny))
-  const [repoDraft, setRepoDraft] = useState(updateRepo)
   const sheetRef = useRef<HTMLElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
   const desktop = isTauriRuntime()
@@ -63,8 +60,7 @@ export function SettingsSheet() {
   useEffect(() => {
     if (!open) return
     setBudgetDraft(String(monthlyBudgetCny))
-    setRepoDraft(updateRepo)
-  }, [open, monthlyBudgetCny, updateRepo])
+  }, [open, monthlyBudgetCny])
 
   const commitBudget = (): void => {
     const value = Number(budgetDraft)
@@ -76,15 +72,7 @@ export function SettingsSheet() {
     setBudgetDraft(String(monthlyBudgetCny))
   }
 
-  const commitRepo = (): void => {
-    const repo = repoDraft.trim()
-    setUpdateRepo(repo)
-    setRepoDraft(repo)
-  }
-
   const runCheck = (): void => {
-    const repo = repoDraft.trim()
-    setUpdateRepo(repo)
     void checkUpdates()
   }
 
@@ -270,30 +258,6 @@ export function SettingsSheet() {
                     checked={autoUpdate}
                     onChange={setAutoUpdate}
                     label={t('settings.autoUpdate')}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-copy">
-                    <div className="setting-name">
-                      {t('settings.updateRepo')}
-                    </div>
-                  </div>
-                  <input
-                    className="update-repo-input"
-                    type="text"
-                    value={repoDraft}
-                    placeholder={t('settings.updateRepoPlaceholder')}
-                    aria-label={t('settings.updateRepo')}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => setRepoDraft(event.target.value)}
-                    onBlur={commitRepo}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        commitRepo()
-                      }
-                    }}
                   />
                 </div>
                 <div className="setting-row">

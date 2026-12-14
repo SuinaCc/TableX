@@ -18,41 +18,25 @@ export function blankTask(title = '未命名圆桌'): TaskSpec {
   }
 }
 
+/** The single built-in room: a ready-to-run walkthrough. */
 export const roomSeeds: RoomSeed[] = [
   {
-    id: 'product-review',
-    title: '产品评审',
-    template: 'product',
+    id: 'tutorial',
+    title: '使用教程',
+    template: 'custom',
     task: {
-      title: '产品方案 · 首轮',
-      goal: '评审当前产品方案：明确目标用户、范围与关键风险。',
-      deliverable: '评审结论与修改清单',
-      constraints: [],
+      title: 'TableX 使用教程',
+      goal: '点击「开始圆桌」，看成员如何讨论并给出交付物。结束后可以追问，或用 @ 点名成员。',
+      deliverable: '使用说明',
+      constraints: ['想单独聊，用左侧「发起私聊」'],
       budgetTokens: 50_000,
     },
   },
-  {
-    id: 'code-review',
-    title: '代码评审',
-    template: 'code',
-    task: {
-      title: '代码评审 · 首轮',
-      goal: '评审当前项目的架构与关键改动，找出高风险问题，给出可执行的修改建议。',
-      deliverable: '按优先级排序的评审意见与修改清单',
-      constraints: ['聚焦正确性与可维护性', '每条建议给出理由'],
-      budgetTokens: 50_000,
-    },
-  },
-  {
-    id: 'reading-club',
-    title: '读书会',
-    template: 'reading',
-    task: {
-      title: '阅读讨论 · 本期',
-      goal: '围绕本期读物梳理核心观点，并讨论可落地的行动。',
-      deliverable: '核心观点、分歧与行动清单',
-      constraints: ['每次聚焦一个主题', '结论要能落到实际工作'],
-      budgetTokens: 50_000,
-    },
-  },
+]
+
+/** Demo rooms seeded by earlier builds; removed on upgrade when untouched. */
+export const legacyRoomSeeds: Array<{ id: string; title: string }> = [
+  { id: 'product-review', title: '产品评审' },
+  { id: 'code-review', title: '代码评审' },
+  { id: 'reading-club', title: '读书会' },
 ]

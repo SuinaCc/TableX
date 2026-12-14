@@ -13,6 +13,8 @@ export type ProviderConfig = {
   extraModels?: string[]
   /** `web` routes through the provider's logged-in web chat instead of its API. */
   mode?: 'api' | 'web'
+  /** Logged-in web chat URL used when `mode` is `web`. */
+  webUrl?: string
   /** Desktop mode only: the key lives in the OS credential vault. */
   hasKey?: boolean
   /** Desktop mode only: masked tail of the vaulted key. */
@@ -34,6 +36,7 @@ export type ModelEntry = {
   protocol?: Protocol
   extraModels?: string[]
   mode?: 'api' | 'web'
+  webUrl?: string
   hasKey?: boolean
   keyHint?: string
 }

@@ -5,7 +5,7 @@ import { streamAnthropic } from './anthropic'
 import { withProviderGate } from './gate'
 import { streamGemini } from './gemini'
 import { streamOpenAI } from './openai'
-import { allowsKeyless, webChatSiteForPreset } from './presets'
+import { allowsKeyless, resolveWebUrl } from './presets'
 import {
   ProviderError,
   type Protocol,
@@ -27,7 +27,9 @@ function protocolOf(config: ProviderConfig): Protocol {
 
 export function isConfigured(config: ProviderConfig | undefined): boolean {
   if (!config) return false
-  if (config.mode === 'web') return isTauriRuntime()
+  if (config.mode === 'web') {
+    return isTauriRuntime() && Boolean(resolveWebUrl(config))
+  }
   if (!config.model.trim() || !config.baseUrl.trim()) return false
   if (allowsKeyless(config)) return true
   return Boolean(config.apiKey.trim() || config.hasKey)
@@ -42,11 +44,11 @@ export async function streamProvider(
       if (!isTauriRuntime()) {
         throw new ProviderError('网页版聊天仅在桌面端可用。')
       }
-      const site = webChatSiteForPreset(request.config.preset)
-      if (!site) {
-        throw new ProviderError('这个服务商不支持网页版聊天。')
+      const webUrl = resolveWebUrl(request.config)
+      if (!webUrl) {
+        throw new ProviderError('请先在设置中填写网页版地址。')
       }
-      return streamViaWebChat(site, request)
+      return streamViaWebChat(provider, webUrl, request)
     }
     if (isTauriRuntime()) return streamViaTauri(provider, request)
     const protocol = protocolOf(request.config)

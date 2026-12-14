@@ -71,7 +71,6 @@ export function MessageRow({
           {agent ? (
             <span className="msg-model">{modelLabel ?? agent.model}</span>
           ) : null}
-          {agent ? <span className="msg-role">{agent.role}</span> : null}
           {message.time ? (
             <span className="msg-time">{message.time}</span>
           ) : null}

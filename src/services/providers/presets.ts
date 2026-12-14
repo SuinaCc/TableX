@@ -12,6 +12,8 @@ export type ProviderPreset = {
   help: string
   /** Suggested model ids; the input stays free-form. */
   models: string[]
+  /** Default logged-in web chat URL, when the vendor has one. */
+  webUrl?: string
   /** Local or self-hosted endpoints that work without an API key. */
   optionalKey?: boolean
 }
@@ -24,6 +26,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'Anthropic',
     protocol: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
+    webUrl: 'https://claude.ai/new',
     keyPlaceholder: 'sk-ant-…',
     help: 'Claude 官方 API',
     models: [
@@ -39,6 +42,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'OpenAI',
     protocol: 'openai',
     baseUrl: 'https://api.openai.com/v1',
+    webUrl: 'https://chatgpt.com/',
     keyPlaceholder: 'sk-…',
     help: 'OpenAI 官方 API',
     models: [
@@ -55,6 +59,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'Google Gemini',
     protocol: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    webUrl: 'https://gemini.google.com/app',
     keyPlaceholder: 'AIza…',
     help: 'Google AI Studio',
     models: [
@@ -70,6 +75,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'DeepSeek',
     protocol: 'openai',
     baseUrl: 'https://api.deepseek.com/v1',
+    webUrl: 'https://chat.deepseek.com/',
     keyPlaceholder: 'sk-…',
     help: 'DeepSeek 开放平台',
     models: ['deepseek-flash', 'deepseek-v4-pro'],
@@ -79,6 +85,7 @@ export const providerPresets: ProviderPreset[] = [
     label: '通义千问',
     protocol: 'openai',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    webUrl: 'https://chat.qwen.ai/',
     keyPlaceholder: 'sk-…',
     help: '阿里云百炼 / DashScope 兼容模式',
     models: [
@@ -103,6 +110,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'Moonshot Kimi',
     protocol: 'openai',
     baseUrl: 'https://api.moonshot.cn/v1',
+    webUrl: 'https://www.kimi.com/',
     keyPlaceholder: 'sk-…',
     help: '月之暗面 Kimi 开放平台',
     models: ['kimi-k2.5', 'kimi-k2.7-code', 'kimi-k2-0905-preview'],
@@ -112,6 +120,7 @@ export const providerPresets: ProviderPreset[] = [
     label: '智谱 GLM',
     protocol: 'openai',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    webUrl: 'https://chatglm.cn/',
     keyPlaceholder: '…',
     help: '智谱 BigModel 开放平台',
     models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5-turbo'],
@@ -121,6 +130,7 @@ export const providerPresets: ProviderPreset[] = [
     label: '火山方舟',
     protocol: 'openai',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    webUrl: 'https://www.doubao.com/chat/',
     keyPlaceholder: '…',
     help: '火山引擎方舟，模型名可填推理接入点 ID',
     models: [
@@ -166,6 +176,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'OpenRouter',
     protocol: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
+    webUrl: 'https://openrouter.ai/chat',
     keyPlaceholder: 'sk-or-…',
     help: 'OpenRouter 聚合平台',
     models: [
@@ -195,6 +206,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'Mistral',
     protocol: 'openai',
     baseUrl: 'https://api.mistral.ai/v1',
+    webUrl: 'https://chat.mistral.ai/chat',
     keyPlaceholder: '…',
     help: 'Mistral 官方 API',
     models: [
@@ -209,6 +221,7 @@ export const providerPresets: ProviderPreset[] = [
     label: 'xAI Grok',
     protocol: 'openai',
     baseUrl: 'https://api.x.ai/v1',
+    webUrl: 'https://grok.com/',
     keyPlaceholder: 'xai-…',
     help: 'xAI 官方 API',
     models: ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'],
@@ -255,20 +268,17 @@ export function defaultProtocolFor(agent: AgentId): Protocol {
   return presetById(defaultPresetIds[agent])?.protocol ?? 'openai'
 }
 
-/** The three vendors with a supported logged-in web chat. */
-export type WebChatSite = 'claude' | 'gpt' | 'gemini'
-
-const WEB_CHAT_PRESETS: Record<string, WebChatSite> = {
-  anthropic: 'claude',
-  openai: 'gpt',
-  google: 'gemini',
+/** Default logged-in web chat for a preset, if it has one. */
+export function webUrlForPreset(presetId: string | undefined): string {
+  return presetId ? (presetById(presetId)?.webUrl ?? '') : ''
 }
 
-/** Web chat is tied to the vendor site, not to the member id. */
-export function webChatSiteForPreset(
-  presetId: string | undefined,
-): WebChatSite | null {
-  return presetId ? (WEB_CHAT_PRESETS[presetId] ?? null) : null
+/** Saved web URL first, then the preset's known chat page. */
+export function resolveWebUrl(
+  value: { webUrl?: string; preset?: string } | undefined,
+): string {
+  if (!value) return ''
+  return value.webUrl?.trim() || webUrlForPreset(value.preset)
 }
 
 /** Preset shown for a stored config; legacy entries without an id fall back to custom. */

@@ -1,5 +1,6 @@
-import { roomSeeds } from '../data/rooms'
+import { legacyRoomSeeds, roomSeeds } from '../data/rooms'
 import type {
+  AgentId,
   ChatMessage,
   Deliverable,
   RoomEntry,
@@ -16,6 +17,7 @@ export const ROOM_ID = 'product-review'
 const TASK_KEY = 'tablex.room.task.v1'
 const RUN_KEY = 'tablex.room.run.v1'
 const ROOMS_KEY = 'tablex.rooms.v1'
+const MEMBERS_KEY = 'tablex.room.members.v1'
 
 type StoredRoomListItem = {
   roomId: string
@@ -77,6 +79,40 @@ function readBrowserRooms(): RoomRecord[] {
 function writeBrowserRooms(rooms: RoomRecord[]): void {
   if (typeof window === 'undefined') return
   localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms))
+}
+
+function normalizeMemberIds(ids: string[]): AgentId[] {
+  const seen = new Set<string>()
+  const members: AgentId[] = []
+  for (const raw of ids) {
+    const id = raw.trim()
+    if (!id || id.length > 64 || seen.has(id)) continue
+    seen.add(id)
+    members.push(id)
+    if (members.length >= 50) break
+  }
+  return members
+}
+
+function readBrowserMembers(): Record<string, AgentId[]> {
+  if (typeof window === 'undefined') return {}
+  const parsed = parse<unknown>(localStorage.getItem(MEMBERS_KEY))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const members: Record<string, AgentId[]> = {}
+  for (const [roomId, value] of Object.entries(
+    parsed as Record<string, unknown>,
+  )) {
+    if (!Array.isArray(value)) continue
+    members[roomId] = normalizeMemberIds(
+      value.filter((id): id is string => typeof id === 'string'),
+    )
+  }
+  return members
+}
+
+function writeBrowserMembers(members: Record<string, AgentId[]>): void {
+  if (typeof window === 'undefined') return
+  localStorage.setItem(MEMBERS_KEY, JSON.stringify(members))
 }
 
 type StoredRoomTask = {
@@ -245,12 +281,38 @@ export async function saveRoomRecord(room: RoomRecord): Promise<void> {
 }
 
 /**
- * Seed the built-in rooms only for an empty database. Rooms the user deletes
- * later stay deleted; an app with no rooms at all falls back to the defaults.
+ * Load the invited members for a room. `null` means the room predates the
+ * roster and should be seeded from the current model library.
  */
-export async function ensureRooms(): Promise<RoomEntry[]> {
-  const entries = await listRoomEntries()
-  if (entries.length > 0) return entries
+export async function loadRoomMembers(
+  roomId: string,
+): Promise<AgentId[] | null> {
+  if (!isTauriRuntime()) {
+    const members = readBrowserMembers()
+    return Object.prototype.hasOwnProperty.call(members, roomId)
+      ? members[roomId]
+      : null
+  }
+  const { invoke } = await tauriCore()
+  const stored = await invoke<string[] | null>('load_room_members', { roomId })
+  return Array.isArray(stored) ? normalizeMemberIds(stored) : null
+}
+
+/** Persist the invited members for a room. An empty list is meaningful. */
+export async function saveRoomMembers(
+  roomId: string,
+  memberIds: AgentId[],
+): Promise<void> {
+  const members = normalizeMemberIds(memberIds)
+  if (!isTauriRuntime()) {
+    writeBrowserMembers({ ...readBrowserMembers(), [roomId]: members })
+    return
+  }
+  const { invoke } = await tauriCore()
+  await invoke('save_room_members', { roomId, memberIds: members })
+}
+
+async function seedDefaultRooms(): Promise<void> {
   for (const seed of roomSeeds) {
     const now = new Date().toISOString()
     await saveRoomRecord({
@@ -264,6 +326,40 @@ export async function ensureRooms(): Promise<RoomEntry[]> {
       await saveRoomTask(seed.task, seed.id)
     }
   }
+}
+
+/**
+ * Drop the demo rooms from earlier builds. A room that was used (has a run)
+ * or renamed is left alone; only untouched defaults are removed.
+ */
+async function removeLegacySeeds(entries: RoomEntry[]): Promise<boolean> {
+  let removed = false
+  for (const legacy of legacyRoomSeeds) {
+    const room = entries.find((entry) => entry.id === legacy.id)
+    if (!room || room.title !== legacy.title || room.status !== 'idle') continue
+    try {
+      const runs = await listRoomRuns(room.id)
+      if (runs.length > 0) continue
+      await deleteRoomRecord(room.id)
+      removed = true
+    } catch {
+      // Keep the room when it cannot be verified or removed.
+    }
+  }
+  return removed
+}
+
+/**
+ * Seed the built-in rooms only for an empty database. Rooms the user deletes
+ * later stay deleted; an app with no rooms at all falls back to the defaults.
+ */
+export async function ensureRooms(): Promise<RoomEntry[]> {
+  let entries = await listRoomEntries()
+  if (await removeLegacySeeds(entries)) {
+    entries = await listRoomEntries()
+  }
+  if (entries.length > 0) return entries
+  await seedDefaultRooms()
   return listRoomEntries()
 }
 
@@ -293,6 +389,11 @@ export async function deleteRoomRecord(roomId: string): Promise<void> {
     )
     localStorage.removeItem(taskKey(roomId))
     localStorage.removeItem(runKey(roomId))
+    const members = readBrowserMembers()
+    if (Object.prototype.hasOwnProperty.call(members, roomId)) {
+      delete members[roomId]
+      writeBrowserMembers(members)
+    }
     if (roomId === ROOM_ID) {
       localStorage.removeItem(TASK_KEY)
       localStorage.removeItem(RUN_KEY)

@@ -12,7 +12,11 @@ export function Composer() {
   const sendUserMessage = useAppStore((state) => state.sendUserMessage)
   const stopFollowUp = useAppStore((state) => state.stopFollowUp)
   const showToast = useAppStore((state) => state.showToast)
+  const rosterIds = useAppStore((state) => state.roomMembers)
   const models = useProviderStore((state) => state.models)
+  const mentionModels = rosterIds.flatMap((id) =>
+    models.filter((entry) => entry.id === id),
+  )
   const [value, setValue] = useState('')
   const [mentionOpen, setMentionOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -53,7 +57,7 @@ export function Composer() {
       <div className="composer">
         {mentionOpen ? (
           <div className="mention-menu">
-            {models.map((entry) => {
+            {mentionModels.map((entry) => {
               const member = getAgent(entry.id)
               return (
                 <button
@@ -63,7 +67,6 @@ export function Composer() {
                 >
                   <Avatar author={entry.id} size="xs" />
                   <span>{member.name}</span>
-                  <small>{member.role}</small>
                 </button>
               )
             })}

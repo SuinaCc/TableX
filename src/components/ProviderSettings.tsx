@@ -24,12 +24,11 @@ import {
   presetForConfig,
   probeWebChat,
   providerPresets,
+  resolveWebUrl,
   testConnection,
-  webChatSiteForPreset,
   webChatStatus,
   CUSTOM_PRESET_ID,
   type WebChatProbe,
-  type WebChatSite,
 } from '../services/providers'
 import type { ModelEntry, Protocol } from '../services/providers/types'
 import { useAppStore } from '../stores/useAppStore'
@@ -48,6 +47,7 @@ type Draft = {
   protocol: Protocol
   extraModels: string[]
   mode: 'api' | 'web'
+  webUrl: string
 }
 type Editing = { kind: 'new' | 'model'; id: string }
 type Feedback = { tone: 'ok' | 'error' | 'pending'; text: string }
@@ -58,12 +58,29 @@ const PROTOCOL_OPTIONS: Array<{ value: Protocol; label: string }> = [
   { value: 'gemini', label: 'Gemini' },
 ]
 
-const WEB_SITES: WebChatSite[] = ['claude', 'gpt', 'gemini']
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
 
-const WEB_SITE_LABEL: Record<WebChatSite, string> = {
-  claude: 'Claude',
-  gpt: 'ChatGPT',
-  gemini: 'Gemini',
+function draftFromEntry(entry: ModelEntry): Draft {
+  const preset = presetForConfig(entry)
+  return {
+    id: entry.id,
+    name: entry.name,
+    apiKey: '',
+    model: entry.model,
+    baseUrl: entry.baseUrl,
+    preset: preset.id,
+    protocol: entry.protocol ?? preset.protocol,
+    extraModels: [...(entry.extraModels ?? [])],
+    mode: entry.mode === 'web' ? 'web' : 'api',
+    webUrl: resolveWebUrl(entry),
+  }
 }
 
 function newEntryId(): string {
@@ -86,6 +103,7 @@ function freshDraft(): Draft {
     protocol: preset.protocol,
     extraModels: [],
     mode: 'api',
+    webUrl: preset.webUrl ?? '',
   }
 }
 
@@ -98,8 +116,8 @@ function savedKeyHint(entry: ModelEntry | undefined): string {
 }
 
 function entryConfigured(entry: ModelEntry): boolean {
-  if (webChatSiteForPreset(entry.preset) && entry.mode === 'web') {
-    return isTauriRuntime()
+  if (entry.mode === 'web') {
+    return isTauriRuntime() && Boolean(resolveWebUrl(entry))
   }
   if (!entry.model.trim() || !entry.baseUrl.trim()) return false
   if (allowsKeyless(entry)) return true
@@ -114,6 +132,10 @@ export function ProviderSettings() {
   const saveModelKey = useProviderStore((state) => state.saveModelKey)
   const clearModelKey = useProviderStore((state) => state.clearModelKey)
   const showToast = useAppStore((state) => state.showToast)
+  const settingsModelId = useAppStore((state) => state.settingsModelId)
+  const clearSettingsModelId = useAppStore(
+    (state) => state.clearSettingsModelId,
+  )
   const desktop = isTauriRuntime()
 
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -121,12 +143,10 @@ export function ProviderSettings() {
   const [feedback, setFeedback] = useState<Partial<Record<string, Feedback>>>({})
   const [testing, setTesting] = useState<string | null>(null)
   const [armedDelete, setArmedDelete] = useState<string | null>(null)
-  const [probing, setProbing] = useState<WebChatSite | null>(null)
-  const [webOpen, setWebOpen] = useState<Partial<Record<WebChatSite, boolean>>>(
-    {},
-  )
+  const [probing, setProbing] = useState<string | null>(null)
+  const [webOpen, setWebOpen] = useState<Partial<Record<string, boolean>>>({})
   const [webProbe, setWebProbe] = useState<
-    Partial<Record<WebChatSite, WebChatProbe>>
+    Partial<Record<string, WebChatProbe>>
   >({})
   const nameInput = useRef<HTMLInputElement | null>(null)
 
@@ -137,7 +157,7 @@ export function ProviderSettings() {
   const draftPreset = draft
     ? (presetById(draft.preset) ?? customPreset(draft.protocol))
     : null
-  const draftSite = draft ? webChatSiteForPreset(draft.preset) : null
+  const draftId = draft?.id ?? null
   const presetChanged = Boolean(
     editingEntry &&
       draft &&
@@ -148,9 +168,20 @@ export function ProviderSettings() {
       !presetChanged &&
       (editingEntry.apiKey.trim() || editingEntry.hasKey),
   )
-  const siteOpen = Boolean(draftSite && webOpen[draftSite])
-  const siteProbe = draftSite ? webProbe[draftSite] : undefined
+  const siteOpen = Boolean(draftId && webOpen[draftId])
+  const siteProbe = draftId ? webProbe[draftId] : undefined
   const siteReady = siteOpen && Boolean(siteProbe?.ready)
+
+  const openEntry = (entry: ModelEntry): void => {
+    if (editing?.kind === 'model' && editing.id === entry.id) {
+      closeEditor()
+      return
+    }
+    setEditing({ kind: 'model', id: entry.id })
+    setDraft(draftFromEntry(entry))
+    setArmedDelete(null)
+    setFeedback((current) => ({ ...current, [entry.id]: undefined }))
+  }
 
   useEffect(() => {
     if (editing?.kind !== 'new') return
@@ -158,30 +189,41 @@ export function ProviderSettings() {
     return () => cancelAnimationFrame(frame)
   }, [editing])
 
+  // Opened from the roundtable inspector: focus that member's card.
   useEffect(() => {
-    if (!desktop) return
+    if (!settingsModelId) return
+    const entry = models.find((item) => item.id === settingsModelId)
+    clearSettingsModelId()
+    if (!entry) return
+    openEntry(entry)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsModelId, models, clearSettingsModelId])
+
+  useEffect(() => {
+    if (editing?.kind !== 'model') return
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector(`.provider-card[data-model-id="${editing.id}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [editing])
+
+  useEffect(() => {
+    if (!desktop || !draftId) return
     let cancelled = false
     const refresh = async (): Promise<void> => {
-      const entries = await Promise.all(
-        WEB_SITES.map(async (site) => {
-          try {
-            const status = await webChatStatus(site)
-            return [site, status.open] as const
-          } catch {
-            return [site, false] as const
-          }
-        }),
-      )
-      if (cancelled) return
-      setWebOpen((current) => {
-        const next = Object.fromEntries(entries) as Partial<
-          Record<WebChatSite, boolean>
-        >
-        const same = WEB_SITES.every(
-          (site) => Boolean(current[site]) === Boolean(next[site]),
+      try {
+        const status = await webChatStatus(draftId)
+        if (cancelled) return
+        setWebOpen((current) =>
+          Boolean(current[draftId]) === status.open
+            ? current
+            : { ...current, [draftId]: status.open },
         )
-        return same ? current : next
-      })
+      } catch {
+        // The window may be closing; the next poll recovers.
+      }
     }
     void refresh()
     const timer = window.setInterval(() => void refresh(), 2000)
@@ -189,16 +231,16 @@ export function ProviderSettings() {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [desktop])
+  }, [desktop, draftId])
 
   useEffect(() => {
-    if (!desktop || !draftSite || !siteOpen) return
+    if (!desktop || !draftId || !siteOpen) return
     let cancelled = false
     const run = async (): Promise<void> => {
       try {
-        const result = await probeWebChat(draftSite)
+        const result = await probeWebChat(draftId)
         if (cancelled) return
-        setWebProbe((current) => ({ ...current, [draftSite]: result }))
+        setWebProbe((current) => ({ ...current, [draftId]: result }))
       } catch {
         // The window may be closing; the status poll clears the state.
       }
@@ -209,41 +251,19 @@ export function ProviderSettings() {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [desktop, draftSite, siteOpen])
+  }, [desktop, draftId, siteOpen])
 
   useEffect(() => {
-    if (!draftSite || siteOpen) return
+    if (!draftId || siteOpen) return
     setWebProbe((current) =>
-      current[draftSite] ? { ...current, [draftSite]: undefined } : current,
+      current[draftId] ? { ...current, [draftId]: undefined } : current,
     )
-  }, [draftSite, siteOpen])
+  }, [draftId, siteOpen])
 
   const closeEditor = (): void => {
     setEditing(null)
     setDraft(null)
     setArmedDelete(null)
-  }
-
-  const openEntry = (entry: ModelEntry): void => {
-    if (editing?.kind === 'model' && editing.id === entry.id) {
-      closeEditor()
-      return
-    }
-    const preset = presetForConfig(entry)
-    setEditing({ kind: 'model', id: entry.id })
-    setDraft({
-      id: entry.id,
-      name: entry.name,
-      apiKey: '',
-      model: entry.model,
-      baseUrl: entry.baseUrl,
-      preset: preset.id,
-      protocol: entry.protocol ?? preset.protocol,
-      extraModels: [...(entry.extraModels ?? [])],
-      mode: entry.mode === 'web' ? 'web' : 'api',
-    })
-    setArmedDelete(null)
-    setFeedback((current) => ({ ...current, [entry.id]: undefined }))
   }
 
   const openNew = (): void => {
@@ -279,7 +299,8 @@ export function ProviderSettings() {
         baseUrl: custom ? current.baseUrl : preset.baseUrl,
         model: custom ? current.model : (preset.models[0] ?? ''),
         extraModels: [],
-        mode: webChatSiteForPreset(preset.id) ? current.mode : 'api',
+        mode: preset.webUrl ? current.mode : 'api',
+        webUrl: preset.webUrl ?? '',
       }
     })
   }
@@ -338,7 +359,18 @@ export function ProviderSettings() {
         !currentPresetChanged &&
         (editingEntry.apiKey.trim() || editingEntry.hasKey),
     )
-    if (!target.model || !target.baseUrl) {
+    const webMode = draft.mode === 'web'
+    const webUrl =
+      draft.webUrl.trim() || (presetById(draft.preset)?.webUrl ?? '')
+    if (webMode && !webUrl) {
+      setNote(draft.id, { tone: 'error', text: t('providers.webUrlRequired') })
+      return
+    }
+    if (webUrl && !isHttpUrl(webUrl)) {
+      setNote(draft.id, { tone: 'error', text: t('providers.webUrlInvalid') })
+      return
+    }
+    if (!webMode && (!target.model || !target.baseUrl)) {
       setNote(draft.id, {
         tone: 'error',
         text: t('providers.targetRequired'),
@@ -354,15 +386,12 @@ export function ProviderSettings() {
       preset: draft.preset,
       baseUrl: target.baseUrl,
     })
-    const webReadyHere = Boolean(
-      webChatSiteForPreset(draft.preset) && draft.mode === 'web',
-    )
-    if (!webReadyHere && !nextKey && !currentSavedKey && !keyless) {
+    if (!webMode && !nextKey && !currentSavedKey && !keyless) {
       setNote(draft.id, { tone: 'error', text: t('providers.required') })
       return
     }
 
-    const mode = webReadyHere ? 'web' : 'api'
+    const mode = webMode ? 'web' : 'api'
     const extraModels = [...new Set(draft.extraModels.map((item) => item.trim()))]
       .filter(Boolean)
       .slice(0, 50)
@@ -377,6 +406,7 @@ export function ProviderSettings() {
       protocol: draft.protocol,
       extraModels,
       mode,
+      webUrl: webUrl || undefined,
       hasKey: keepKey ? editingEntry?.hasKey : false,
       keyHint: keepKey ? editingEntry?.keyHint : undefined,
     } as const
@@ -401,6 +431,7 @@ export function ProviderSettings() {
         baseUrl: target.baseUrl,
         extraModels,
         mode,
+        webUrl,
       })
       setNote(draft.id, { tone: 'ok', text: t('providers.savedHint') })
       showToast(t('providers.savedToast'))
@@ -477,12 +508,12 @@ export function ProviderSettings() {
     }
   }
 
-  const probeOnce = async (site: WebChatSite): Promise<void> => {
-    setProbing(site)
+  const probeOnce = async (provider: string): Promise<void> => {
+    setProbing(provider)
     try {
-      const result = await probeWebChat(site)
-      setWebOpen((current) => ({ ...current, [site]: result.open }))
-      setWebProbe((current) => ({ ...current, [site]: result }))
+      const result = await probeWebChat(provider)
+      setWebOpen((current) => ({ ...current, [provider]: result.open }))
+      setWebProbe((current) => ({ ...current, [provider]: result }))
       showToast(result.hint)
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error))
@@ -491,21 +522,38 @@ export function ProviderSettings() {
     }
   }
 
-  const loginSite = async (site: WebChatSite): Promise<void> => {
+  const loginSite = async (): Promise<void> => {
+    if (!draft) return
+    const selectedPreset =
+      presetById(draft.preset) ?? customPreset(draft.protocol)
+    const webUrl = draft.webUrl.trim() || selectedPreset.webUrl || ''
+    if (!webUrl) {
+      setNote(draft.id, { tone: 'error', text: t('providers.webUrlRequired') })
+      return
+    }
+    if (!isHttpUrl(webUrl)) {
+      setNote(draft.id, { tone: 'error', text: t('providers.webUrlInvalid') })
+      return
+    }
     try {
-      await openWebChatWindow(site)
-      setWebOpen((current) => ({ ...current, [site]: true }))
-      await probeOnce(site)
+      await openWebChatWindow(
+        draft.id,
+        webUrl,
+        draft.name.trim() || undefined,
+      )
+      setWebOpen((current) => ({ ...current, [draft.id]: true }))
+      await probeOnce(draft.id)
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error))
     }
   }
 
-  const closeSite = async (site: WebChatSite): Promise<void> => {
+  const closeSite = async (): Promise<void> => {
+    if (!draft) return
     try {
-      await closeWebChatWindow(site)
-      setWebOpen((current) => ({ ...current, [site]: false }))
-      setWebProbe((current) => ({ ...current, [site]: undefined }))
+      await closeWebChatWindow(draft.id)
+      setWebOpen((current) => ({ ...current, [draft.id]: false }))
+      setWebProbe((current) => ({ ...current, [draft.id]: undefined }))
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error))
     }
@@ -522,7 +570,7 @@ export function ProviderSettings() {
     )
     const note = feedback[draft.id]
     const keyText = savedKey ? savedKeyHint(editingEntry) : ''
-    const siteLabel = draftSite ? WEB_SITE_LABEL[draftSite] : ''
+    const webUrl = draft.webUrl.trim() || selectedPreset.webUrl || ''
     const loginLabel = siteReady
       ? t('providers.webLoggedIn')
       : siteOpen
@@ -703,70 +751,88 @@ export function ProviderSettings() {
           ) : null}
         </div>
 
-        {draftSite ? (
-          <div className={`provider-webchat${siteReady ? ' is-ready' : ''}`}>
-            <div className="provider-webchat-head">
-              <span className="provider-field-label">
-                <Globe2 size={11} />
-                {t('providers.webMode')}
-              </span>
-              <Switch
-                checked={draft.mode === 'web'}
-                disabled={!desktop}
-                onChange={(checked) =>
-                  patchDraft({ mode: checked ? 'web' : 'api' })
-                }
-                label={`${siteLabel} ${t('providers.webMode')}`}
-              />
-            </div>
-            <button
-              type="button"
-              className={`webchat-login${siteReady ? ' is-ready' : ''}`}
-              disabled={!desktop || probing === draftSite}
-              onClick={() => void loginSite(draftSite)}
-            >
-              {probing === draftSite ? (
-                <Loader2 size={15} className="spin" />
-              ) : siteReady ? (
-                <CheckCircle2 size={15} />
-              ) : (
-                <LogIn size={15} />
-              )}
-              <span>
-                {loginLabel} {siteLabel}
-              </span>
-            </button>
-            <div className="provider-webchat-row">
-              {siteOpen ? (
-                <>
-                  <button
-                    type="button"
-                    className="webchat-open"
-                    disabled={probing === draftSite}
-                    onClick={() => void probeOnce(draftSite)}
-                  >
-                    {t('providers.webProbe')}
-                  </button>
-                  <button
-                    type="button"
-                    className="webchat-open"
-                    onClick={() => void closeSite(draftSite)}
-                  >
-                    {t('providers.webClose')}
-                  </button>
-                </>
-              ) : null}
-              <span
-                className={`provider-webchat-state${siteReady ? ' is-ready' : ''}`}
-              >
-                {desktop
-                  ? (siteProbe?.hint ??
-                    (siteOpen ? t('providers.webNotLoggedIn') : ''))
-                  : t('settings.webModeDesktop')}
-              </span>
-            </div>
+        <div className={`provider-webchat${siteReady ? ' is-ready' : ''}`}>
+          <div className="provider-webchat-head">
+            <span className="provider-field-label">
+              <Globe2 size={11} />
+              {t('providers.webMode')}
+            </span>
+            <Switch
+              checked={draft.mode === 'web'}
+              disabled={!desktop}
+              onChange={(checked) =>
+                patchDraft({ mode: checked ? 'web' : 'api' })
+              }
+              label={`${draft.name.trim() || selectedPreset.label} ${t('providers.webMode')}`}
+            />
           </div>
-        ) : null}
+          {draft.mode === 'web' ? (
+            <>
+              <div className="provider-field">
+                <span className="provider-field-label">
+                  {t('providers.webUrl')}
+                </span>
+                <input
+                  type="url"
+                  value={draft.webUrl}
+                  placeholder={selectedPreset.webUrl ?? 'https://'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) =>
+                    patchDraft({ webUrl: event.target.value })
+                  }
+                />
+                <span className="provider-field-hint">
+                  {t('providers.webUrlHint')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`webchat-login${siteReady ? ' is-ready' : ''}`}
+                disabled={!desktop || probing === draft.id || !webUrl}
+                onClick={() => void loginSite()}
+              >
+                {probing === draft.id ? (
+                  <Loader2 size={15} className="spin" />
+                ) : siteReady ? (
+                  <CheckCircle2 size={15} />
+                ) : (
+                  <LogIn size={15} />
+                )}
+                <span>{loginLabel}</span>
+              </button>
+              <div className="provider-webchat-row">
+                {siteOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      className="webchat-open"
+                      disabled={probing === draft.id}
+                      onClick={() => void probeOnce(draft.id)}
+                    >
+                      {t('providers.webProbe')}
+                    </button>
+                    <button
+                      type="button"
+                      className="webchat-open"
+                      onClick={() => void closeSite()}
+                    >
+                      {t('providers.webClose')}
+                    </button>
+                  </>
+                ) : null}
+                <span
+                  className={`provider-webchat-state${siteReady ? ' is-ready' : ''}`}
+                >
+                  {desktop
+                    ? (siteProbe?.hint ??
+                      (siteOpen ? t('providers.webNotLoggedIn') : ''))
+                    : t('settings.webModeDesktop')}
+                </span>
+              </div>
+            </>
+          ) : null}
+        </div>
 
         <div className="provider-form-actions">
           <button
@@ -780,7 +846,12 @@ export function ProviderSettings() {
             type="button"
             className="btn"
             onClick={() => void test()}
-            disabled={testing === draft.id}
+            disabled={testing === draft.id || draft.mode === 'web'}
+            title={
+              draft.mode === 'web'
+                ? t('providers.webTestHint')
+                : undefined
+            }
           >
             {testing === draft.id ? (
               <Loader2 size={13} className="spin" />
@@ -895,9 +966,8 @@ export function ProviderSettings() {
             editing?.kind === 'model' && editing.id === entry.id
           const entryPreset = presetForConfig(entry)
           const member = getAgent(entry.id)
-          const webActive = Boolean(
-            webChatSiteForPreset(entry.preset) && entry.mode === 'web',
-          )
+          const webActive =
+            entry.mode === 'web' && Boolean(resolveWebUrl(entry))
           const connected = entryConfigured(entry)
           const statusText = webActive
             ? t('private.webBadge')
@@ -908,6 +978,7 @@ export function ProviderSettings() {
           return (
             <div
               key={entry.id}
+              data-model-id={entry.id}
               className={`provider-card ${isEditing ? 'is-open' : ''}`}
             >
               <button

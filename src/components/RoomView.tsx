@@ -13,7 +13,6 @@ import { useEffect, useRef } from 'react'
 import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
-import { AgentRail } from './AgentRail'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
 import { TaskCard } from './TaskCard'
@@ -153,7 +152,6 @@ export function RoomView() {
             </button>
           </div>
         </div>
-        <AgentRail />
       </header>
       <div className="room-scroll" ref={scrollRef}>
         <div className="message-stream">
