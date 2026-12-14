@@ -24,6 +24,7 @@ export default function App() {
   useShortcuts()
 
   useEffect(() => {
+    useProviderStore.getState().refreshDefaultMembers()
     if (isTauriRuntime()) {
       document.documentElement.dataset.runtime = 'tauri'
       void useProviderStore.getState().hydrateSecrets()
