@@ -7,6 +7,7 @@ export function approvalRequired(permission: ToolPermission): boolean {
 
 export interface ExecuteOptions {
   approvedCallIds: ReadonlySet<string>
+  cancelledCallIds?: ReadonlySet<string>
   timeoutMs?: number
 }
 
@@ -44,6 +45,10 @@ export async function executeToolCall(
   const args = call.arguments
   if (args === null || typeof args !== 'object' || Array.isArray(args)) {
     return { callId: call.id, success: false, error: 'arguments must be an object' }
+  }
+
+  if (options.cancelledCallIds?.has(call.id)) {
+    return { callId: call.id, success: false, error: 'tool call cancelled' }
   }
 
   if (approvalRequired(tool.definition.permission) && !options.approvedCallIds.has(call.id)) {

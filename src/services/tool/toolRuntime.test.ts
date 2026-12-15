@@ -84,6 +84,21 @@ describe('permission gating', () => {
     expect(result.error).toBe('boom')
   })
 
+  it('reports a cancelled call without invoking the handler', async () => {
+    let invoked = false
+    const registry = registryWith('read', async () => {
+      invoked = true
+      return 'ok'
+    })
+    const result = await executeToolCall(registry, call('tool-a'), {
+      approvedCallIds: new Set(),
+      cancelledCallIds: new Set(['call-1']),
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('tool call cancelled')
+    expect(invoked).toBe(false)
+  })
+
   it('marks non-read permissions as requiring approval', () => {
     expect(approvalRequired('read')).toBe(false)
     expect(approvalRequired('write')).toBe(true)
