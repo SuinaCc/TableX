@@ -33,7 +33,7 @@ flowchart LR
 
 TableX 采用本地优先设计：API Key、聊天记录、运行历史和交付物默认保存在本机，不依赖项目自建云端服务。
 
-> 完整产品定义见 [docs/PRD.md](docs/PRD.md)；产品演进路线图与分阶段实施任务书见 [docs/ROADMAP.md](docs/ROADMAP.md)；Phase 0 代码审计报告见 [docs/PHASE0-AUDIT.md](docs/PHASE0-AUDIT.md)。
+> 完整产品定义见 [docs/PRD.md](docs/PRD.md)；产品演进路线图与分阶段实施任务书见 [docs/ROADMAP.md](docs/ROADMAP.md)；Phase 0 代码审计报告见 [docs/PHASE0-AUDIT.md](docs/PHASE0-AUDIT.md)；Phase 8/9 落地范围与待办见 [docs/PHASE8-9-NOTES.md](docs/PHASE8-9-NOTES.md)。
 
 ## 功能特性
 
