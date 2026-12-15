@@ -4,7 +4,6 @@ import {
   ListTree,
   MessageSquareDashed,
   PanelRight,
-  Play,
   RotateCcw,
   Square,
   Wrench,
@@ -85,9 +84,7 @@ export function RoomView() {
     ? '重新运行'
     : liveRunning
       ? '停止'
-      : liveStopped || liveError
-        ? '再次运行'
-        : '开始圆桌'
+      : '再次运行'
 
   return (
     <section className="room-view">
@@ -126,21 +123,17 @@ export function RoomView() {
             </div>
           </div>
           <div className="room-controls">
-            <button
-              type="button"
-              className={`ctrl primary ${liveRunning ? 'is-stop' : ''}`}
-              onClick={() => (liveRunning ? stopLive() : void startLive())}
-              title={primaryLabel}
-              aria-label={primaryLabel}
-            >
-              {liveRunning ? (
-                <Square size={13} />
-              ) : liveDone || liveStopped || liveError ? (
-                <RotateCcw size={16} />
-              ) : (
-                <Play size={15} />
-              )}
-            </button>
+            {status !== 'idle' ? (
+              <button
+                type="button"
+                className={`ctrl primary ${liveRunning ? 'is-stop' : ''}`}
+                onClick={() => (liveRunning ? stopLive() : void startLive())}
+                title={primaryLabel}
+                aria-label={primaryLabel}
+              >
+                {liveRunning ? <Square size={13} /> : <RotateCcw size={16} />}
+              </button>
+            ) : null}
             <button
               type="button"
               className={`ctrl ${inspectorOpen ? 'is-on' : ''}`}
@@ -162,15 +155,10 @@ export function RoomView() {
                 <MessageSquareDashed size={20} />
               </div>
               <div className="empty-title">圆桌已就绪</div>
+              <div className="empty-desc">
+                在下方输入你的第一句话，圆桌会结合任务目标开始讨论。
+              </div>
               <div className="room-empty-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void startLive()}
-                >
-                  <Play size={13} />
-                  开始圆桌
-                </button>
                 <button
                   type="button"
                   className="btn"

@@ -34,7 +34,7 @@ export function Composer() {
       ? '圆桌进行中，输入会作为插话带入后续轮次…'
       : runStatus === 'done' || runStatus === 'stopped' || runStatus === 'error'
         ? '讨论已结束，可以追问；用 @ 指定成员…'
-        : '先点击开始圆桌；也可以留下补充要求…'
+        : '输入你的第一句话，圆桌会结合任务目标开始讨论…'
 
   const submit = (): void => {
     if (followUpBusy) return

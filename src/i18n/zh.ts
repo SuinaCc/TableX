@@ -131,7 +131,7 @@ export const zh = {
   'trace.cost': '估算费用',
   'trace.timeline': '时间线',
   'trace.live': '实时',
-  'trace.emptyHint': '点击「开始圆桌」或按 Space 启动本次运行。',
+  'trace.emptyHint': '在输入框说出你的第一句话，圆桌即开始讨论。',
   'trace.kind.tool': '工具',
   'trace.kind.search': '检索',
   'trace.kind.write': '生成',

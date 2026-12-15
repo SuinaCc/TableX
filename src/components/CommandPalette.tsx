@@ -9,7 +9,6 @@ import {
   Monitor,
   Moon,
   Palette,
-  Play,
   Plus,
   RotateCcw,
   Search,
@@ -84,12 +83,19 @@ export function CommandPalette() {
         group: 'run',
         label: liveRunning
           ? '停止运行'
-          : runStatus === 'done'
-            ? t('palette.run.restart')
-            : '开始圆桌',
-        keywords: 'play pause resume run 运行 暂停 继续 开始 停止',
-        Icon: liveRunning ? Square : runStatus === 'done' ? RotateCcw : Play,
-        run: () => store.togglePlayback(),
+          : runStatus === 'idle'
+            ? '发言开始讨论'
+            : t('palette.run.restart'),
+        keywords: 'play pause resume run 运行 暂停 继续 开始 发言 停止',
+        Icon: liveRunning
+          ? Square
+          : runStatus === 'idle'
+            ? MessageCircle
+            : RotateCcw,
+        run: () =>
+          runStatus === 'idle'
+            ? document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+            : store.togglePlayback(),
       })
       list.push(
         {

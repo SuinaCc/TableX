@@ -1,5 +1,5 @@
-import { currentMembers } from '../data/cast'
-import type { MentionTarget } from '../types'
+import { currentMembers, getAgent } from '../data/cast'
+import type { AgentId, MentionTarget } from '../types'
 
 type MentionName = { name: string; target: MentionTarget }
 
@@ -60,4 +60,37 @@ export function extractMentions(text: string): MentionTarget[] {
     if (target) found.add(target)
   }
   return [...found]
+}
+
+/**
+ * Resolve @mentions to room member ids, preserving the order they appear in
+ * the text. Only ids present in `members` are returned, and duplicates are
+ * collapsed. Unlike `extractMentions` this is scoped to the active room's
+ * roster (which may include custom `m-*` members).
+ */
+export function mentionedMemberIds(text: string, members: AgentId[]): AgentId[] {
+  const aliases: Array<{ alias: string; id: AgentId }> = []
+  for (const id of members) {
+    const name = getAgent(id).name.trim()
+    if (name) aliases.push({ alias: name, id })
+    aliases.push({ alias: id, id })
+  }
+  // Longest alias first so a name that contains another name matches fully.
+  aliases.sort((a, b) => b.alias.length - a.alias.length)
+  const pattern = new RegExp(
+    `@(${aliases.map((entry) => escapeRegExp(entry.alias)).join('|')})(?![\\p{L}\\p{N}_-])`,
+    'giu',
+  )
+  const aliasMap = new Map<string, AgentId>()
+  for (const entry of aliases) aliasMap.set(entry.alias.toLowerCase(), entry.id)
+  const found: AgentId[] = []
+  const seen = new Set<AgentId>()
+  for (const match of text.matchAll(pattern)) {
+    const id = aliasMap.get(match[1].toLowerCase())
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      found.push(id)
+    }
+  }
+  return found
 }

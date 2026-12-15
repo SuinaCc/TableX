@@ -68,9 +68,14 @@ export function DeliverableCard({
       </div>
       <p className="deliverable-summary">{deliverable.summary}</p>
       <div className="deliverable-sections">
-        {deliverable.sections.map((section) => (
-          <div className="deliverable-section" key={section.heading}>
-            <span>{section.heading}</span>
+        {deliverable.sections.map((section, index) => (
+          <div className="deliverable-section" key={`${section.heading}-${index}`}>
+            <div className="deliverable-section-head">
+              <span className="deliverable-section-index">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              <span className="deliverable-section-title">{section.heading}</span>
+            </div>
             <div className="deliverable-body">
               <Markdown>{section.body}</Markdown>
             </div>

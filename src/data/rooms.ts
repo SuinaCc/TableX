@@ -26,7 +26,7 @@ export const roomSeeds: RoomSeed[] = [
     template: 'custom',
     task: {
       title: 'TableX 使用教程',
-      goal: '点击「开始圆桌」，看成员如何讨论并给出交付物。结束后可以追问，或用 @ 点名成员。',
+      goal: '在下方输入你的第一句话开始讨论，看成员如何结合目标讨论并给出交付物。结束后可以追问，或用 @ 点名成员。',
       deliverable: '使用说明',
       constraints: ['想单独聊，用左侧「发起私聊」'],
       budgetTokens: 50_000,

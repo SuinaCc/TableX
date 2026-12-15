@@ -51,6 +51,7 @@ import { autostartStatus, setAutostart } from '../services/system'
 import { checkUpdate, type UpdateInfo } from '../services/updater'
 import { costCnyFor, MONTHLY_BUDGET_CNY } from '../services/usage'
 import { isAccentId, type AccentId } from '../utils/accents'
+import { mentionedMemberIds } from '../utils/mentions'
 import { useProviderStore } from './useProviderStore'
 import { useUsageStore } from './useUsageStore'
 
@@ -182,7 +183,7 @@ type AppState = {
   refreshHistory: () => Promise<void>
   openHistoryRun: (runId: string) => Promise<void>
   deleteHistoryRun: (runId: string) => Promise<void>
-  startLive: () => Promise<void>
+  startLive: (seedText?: string) => Promise<void>
   stopLive: () => void
   openTaskSheet: () => void
   closeTaskSheet: () => void
@@ -207,39 +208,6 @@ function uid(): string {
 
 function agentName(agent: AgentId): string {
   return getAgent(agent).name
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Explicit @mention wins; otherwise keep the previous follow-up responder. */
-function mentionedAgent(text: string, members: AgentId[]): AgentId | null {
-  const lower = text.toLowerCase()
-  for (const id of members) {
-    const member = getAgent(id)
-    const aliases = [member.name, id]
-    for (const alias of aliases) {
-      if (!alias.trim()) continue
-      const pattern = new RegExp(
-        `@${escapeRegExp(alias.toLowerCase())}(?![\\p{L}\\p{N}_-])`,
-        'u',
-      )
-      if (pattern.test(lower)) return id
-    }
-  }
-  return null
-}
-
-function followUpAgent(
-  text: string,
-  last: AgentId | null,
-  members: AgentId[],
-): AgentId | null {
-  const mentioned = mentionedAgent(text, members)
-  if (mentioned) return mentioned
-  if (last && members.includes(last)) return last
-  return members[0] ?? null
 }
 
 function defaultRoomMembers(): AgentId[] {
@@ -709,6 +677,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get()
     if (state.runStatus === 'running') {
       state.stopLive()
+    } else if (state.runStatus === 'idle') {
+      // New flow: idle sessions start by user utterance, not a start button.
+      state.showToast('在下方输入你的第一句话，圆桌会结合任务目标开始讨论')
+      if (typeof document !== 'undefined') {
+        document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+      }
     } else {
       void state.startLive()
     }
@@ -727,34 +701,42 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().showToast('正在回复，请稍候')
       return
     }
-    set({
-      started: true,
-      messages: [
-        ...state.messages,
-        {
-          id: uid(),
-          kind: 'message',
-          author: 'you',
-          text: trimmed,
-          time: now(),
-        },
-      ],
-    })
-    schedulePersist()
     const canFollowUp =
       Boolean(state.runId) &&
       (state.runStatus === 'done' ||
         state.runStatus === 'stopped' ||
         state.runStatus === 'error')
+
+    const appendUserMessage = (): void => {
+      set({
+        started: true,
+        messages: [
+          ...get().messages,
+          {
+            id: uid(),
+            kind: 'message',
+            author: 'you',
+            text: trimmed,
+            time: now(),
+          },
+        ],
+      })
+      schedulePersist()
+    }
+
     if (canFollowUp) {
+      appendUserMessage()
       void get().followUp(trimmed)
       return
     }
-    get().showToast(
-      state.runStatus === 'running'
-        ? '已记录插话，会带进后续轮次'
-        : '已记录，点击开始让圆桌运行',
-    )
+    if (state.runStatus === 'running') {
+      appendUserMessage()
+      get().showToast('已记录插话，会带进后续轮次')
+      return
+    }
+    // Idle: the user's first utterance starts the roundtable. startLive injects
+    // this text as the opening message so it joins the goal in round 1.
+    void get().startLive(trimmed)
   },
 
   followUp: async (text) => {
@@ -764,34 +746,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!state.runId || state.followUpBusy) return
     if (!state.roomHydrated) await get().hydrateRoom()
 
-    const configs = useProviderStore.getState().configs
-    const members = get().roomMembers.filter((id) => configs[id] !== undefined)
-    const agent = followUpAgent(
-      question,
-      get().lastFollowUpAgent ?? state.lastFollowUpAgent,
-      members,
-    )
-    if (!agent) {
-      get().showToast(t('room.needMembers'))
-      get().openInvitePicker()
-      return
-    }
-    const config = configs[agent]
-    if (!isConfigured(config)) {
-      get().showToast(`请先在设置中配置 ${agentName(agent)}`)
-      return
-    }
-
     const runId = state.runId
     const controller = new AbortController()
     followUpController = controller
-    const id = uid()
-    const prompt = followUpPrompt({
-      task: get().taskSpec,
-      deliverable: get().runDeliverable,
-      messages: get().messages,
-      question,
-    })
     const release = (): void => {
       if (followUpController === controller) followUpController = null
     }
@@ -806,184 +763,209 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       void persistRoomNow()
     }
-    const finishAborted = (): void => {
-      finish(
-        reply.trim()
-          ? {}
-          : {
-              messages: get().messages.filter((message) => message.id !== id),
-            },
-      )
+
+    const configs = useProviderStore.getState().configs
+    const members = get().roomMembers.filter((id) => configs[id] !== undefined)
+    if (members.length === 0) {
+      finish({})
+      get().showToast(t('room.needMembers'))
+      get().openInvitePicker()
+      return
     }
-    const finishTimeout = (): void => {
-      finish({
+
+    // Build the speaker queue. Host responds first, then explicitly @-mentioned
+    // members in the order they appear. Replies may @ more members; those are
+    // appended by consumeMentions so the discussion chains naturally.
+    const host = members[0]
+    const queue: AgentId[] = [host]
+    for (const id of mentionedMemberIds(question, members)) {
+      if (!queue.includes(id)) queue.push(id)
+    }
+    const answered = new Set<AgentId>()
+    const prompt = followUpPrompt({
+      task: get().taskSpec,
+      deliverable: get().runDeliverable,
+      messages: get().messages,
+      question,
+    })
+    let lastAgent: AgentId | null = null
+    let timedOut = false
+
+    const consumeMentions = (replyText: string): void => {
+      for (const id of mentionedMemberIds(replyText, members)) {
+        if (!answered.has(id) && !queue.includes(id)) queue.push(id)
+      }
+    }
+
+    set({ followUpBusy: true })
+
+    while (queue.length > 0) {
+      if (controller.signal.aborted || get().runId !== runId) break
+      const agent = queue.shift() as AgentId
+      if (answered.has(agent)) continue
+      const config = configs[agent]
+      if (!config || !isConfigured(config)) {
+        get().showToast(`请先在设置中配置 ${agentName(agent)}`)
+        continue
+      }
+      answered.add(agent)
+
+      const id = uid()
+      set({
+        streamingMessageId: id,
+        typing: [agent],
+        typingReply: null,
         messages: [
-          ...get().messages.filter(
-            (message) => message.id !== id || Boolean(message.text?.trim()),
-          ),
-          {
-            id: uid(),
-            kind: 'conductor',
-            text: '等待模型响应超时，请重试。',
-            time: now(),
-          },
+          ...get().messages,
+          { id, kind: 'message', author: agent, text: '', time: now() },
         ],
       })
-      get().showToast('追问超时，可重试')
-    }
+      schedulePersist()
 
-    set({
-      followUpBusy: true,
-      streamingMessageId: id,
-      typing: [agent],
-      typingReply: null,
-      messages: [
-        ...get().messages,
-        { id, kind: 'message', author: agent, text: '', time: now() },
-      ],
-    })
-    schedulePersist()
+      let reply = ''
+      let firstToken = false
+      const timeoutMs = config.mode === 'web' ? 120_000 : 60_000
+      const watchdog = setTimeout(() => {
+        if (firstToken) return
+        timedOut = true
+        controller.abort()
+      }, timeoutMs)
+      const markFirst = (): void => {
+        if (firstToken) return
+        firstToken = true
+        clearTimeout(watchdog)
+      }
+      const usage: TokenUsage = {}
+      let failed: unknown = null
+      try {
+        await streamProvider(agent, {
+          config,
+          system: followUpSystemPrompt(agent),
+          messages: [{ role: 'user', content: prompt }],
+          signal: controller.signal,
+          maxTokens: 900,
+          handlers: {
+            onDelta: (delta) => {
+              markFirst()
+              if (get().runId !== runId) return
+              reply += delta
+              set({
+                messages: get().messages.map((message) =>
+                  message.id === id
+                    ? { ...message, text: `${message.text ?? ''}${delta}` }
+                    : message,
+                ),
+              })
+              schedulePersist()
+            },
+            onReplace: (full) => {
+              markFirst()
+              if (get().runId !== runId) return
+              reply = full
+              set({
+                messages: get().messages.map((message) =>
+                  message.id === id ? { ...message, text: full } : message,
+                ),
+              })
+              schedulePersist()
+            },
+            onUsage: (value) => {
+              if (typeof value.inputTokens === 'number') {
+                usage.inputTokens = value.inputTokens
+              }
+              if (typeof value.outputTokens === 'number') {
+                usage.outputTokens = value.outputTokens
+              }
+            },
+          },
+        })
+      } catch (error) {
+        failed = error
+      }
+      clearTimeout(watchdog)
 
-    let reply = ''
-    let firstToken = false
-    let timedOut = false
-    const timeoutMs = config.mode === 'web' ? 120_000 : 60_000
-    const watchdog = setTimeout(() => {
-      if (firstToken) return
-      timedOut = true
-      controller.abort()
-    }, timeoutMs)
-    const markFirst = (): void => {
-      if (firstToken) return
-      firstToken = true
-      clearTimeout(watchdog)
-    }
-    const usage: TokenUsage = {}
-    try {
-      await streamProvider(agent, {
-        config,
-        system: followUpSystemPrompt(agent),
-        messages: [{ role: 'user', content: prompt }],
-        signal: controller.signal,
-        maxTokens: 900,
-        handlers: {
-          onDelta: (delta) => {
-            markFirst()
-            if (get().runId !== runId) return
-            reply += delta
-            set({
-              messages: get().messages.map((message) =>
-                message.id === id
-                  ? { ...message, text: `${message.text ?? ''}${delta}` }
-                  : message,
-              ),
-            })
-            schedulePersist()
-          },
-          onReplace: (full) => {
-            markFirst()
-            if (get().runId !== runId) return
-            reply = full
-            set({
-              messages: get().messages.map((message) =>
-                message.id === id ? { ...message, text: full } : message,
-              ),
-            })
-            schedulePersist()
-          },
-          onUsage: (value) => {
-            if (typeof value.inputTokens === 'number') {
-              usage.inputTokens = value.inputTokens
-            }
-            if (typeof value.outputTokens === 'number') {
-              usage.outputTokens = value.outputTokens
-            }
-          },
-        },
-      })
-    } catch (error) {
-      clearTimeout(watchdog)
-      release()
-      if (get().runId !== runId) return
-      if (controller.signal.aborted) {
-        if (timedOut) {
-          finishTimeout()
-        } else {
-          finishAborted()
-        }
+      if (controller.signal.aborted || get().runId !== runId) {
+        finish(
+          reply.trim()
+            ? { lastFollowUpAgent: lastAgent }
+            : {
+                lastFollowUpAgent: lastAgent,
+                messages: get().messages.filter((message) => message.id !== id),
+              },
+        )
+        release()
+        if (timedOut) get().showToast('追问超时，可重试')
         return
       }
-      finish({
-        messages: [
-          ...get().messages,
-          {
-            id: uid(),
-            kind: 'conductor',
-            text: `追问失败：${failedRunMessage(error)}`,
-            time: now(),
-          },
-        ],
-      })
-      get().showToast('追问失败，详情见对话')
-      return
-    }
-    clearTimeout(watchdog)
-    release()
 
-    if (controller.signal.aborted) {
-      if (timedOut) {
-        finishTimeout()
-      } else {
-        finishAborted()
+      if (failed !== null) {
+        set({
+          messages: [
+            ...get().messages.filter((message) => message.id !== id),
+            {
+              id: uid(),
+              kind: 'conductor',
+              text: `${agentName(agent)} 追问失败：${failedRunMessage(failed)}`,
+              time: now(),
+            },
+          ],
+        })
+        get().showToast('追问失败，详情见对话')
+        continue
       }
-      return
-    }
 
-    const finalText = reply.trim()
-    if (!finalText) {
-      finish({
-        messages: [
-          ...get().messages,
-          {
-            id: uid(),
-            kind: 'conductor',
-            text: `${agentName(agent)} 没有返回内容。`,
-            time: now(),
-          },
-        ],
+      const finalText = reply.trim()
+      if (!finalText) {
+        set({
+          messages: [
+            ...get().messages.filter((message) => message.id !== id),
+            {
+              id: uid(),
+              kind: 'conductor',
+              text: `${agentName(agent)} 没有返回内容。`,
+              time: now(),
+            },
+          ],
+        })
+        continue
+      }
+
+      const inputTokens = usage.inputTokens ?? Math.ceil(prompt.length / 2)
+      const outputTokens = usage.outputTokens ?? Math.ceil(finalText.length / 2)
+      const tokens = inputTokens + outputTokens
+      const viaWeb = config.mode === 'web'
+      lastAgent = agent
+
+      set({
+        budgetUsed: get().budgetUsed + tokens,
+        lastFollowUpAgent: agent,
+        messages: get().messages.map((message) =>
+          message.id === id ? { ...message, text: finalText } : message,
+        ),
+        ...(tokens > 0 && !viaWeb
+          ? {
+              runCost:
+                get().runCost +
+                costCnyFor(agent, config.model, inputTokens, outputTokens),
+            }
+          : {}),
       })
-      return
+
+      if (tokens > 0 && !viaWeb) {
+        void useUsageStore.getState().record({
+          agent,
+          model: config.model,
+          inputTokens,
+          outputTokens,
+          source: 'room',
+        })
+      }
+
+      consumeMentions(finalText)
     }
 
-    const inputTokens = usage.inputTokens ?? Math.ceil(prompt.length / 2)
-    const outputTokens = usage.outputTokens ?? Math.ceil(finalText.length / 2)
-    const tokens = inputTokens + outputTokens
-    const viaWeb = config.mode === 'web'
-
-    finish({
-      budgetUsed: get().budgetUsed + tokens,
-      lastFollowUpAgent: agent,
-      messages: get().messages.map((message) =>
-        message.id === id ? { ...message, text: finalText } : message,
-      ),
-      ...(tokens > 0 && !viaWeb
-        ? {
-            runCost:
-              get().runCost +
-              costCnyFor(agent, config.model, inputTokens, outputTokens),
-          }
-        : {}),
-    })
-
-    if (tokens > 0 && !viaWeb) {
-      void useUsageStore.getState().record({
-        agent,
-        model: config.model,
-        inputTokens,
-        outputTokens,
-        source: 'room',
-      })
-    }
+    release()
+    finish({ lastFollowUpAgent: lastAgent })
   },
 
   stopFollowUp: () => {
@@ -1363,7 +1345,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  startLive: async () => {
+  startLive: async (seedText) => {
     if (get().runStatus === 'running') return
     followUpController?.abort()
     if (!get().roomHydrated) await get().hydrateRoom()
@@ -1430,12 +1412,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       runStartedAt: startedAt,
       runCost: 0,
       runDeliverable: null,
-      messages: seedBoard.map<ChatMessage>((item) => ({
-        id: uid(),
-        kind: 'whiteboard',
-        whiteboard: item,
-        time: item.time,
-      })),
+      messages: [
+        ...(seedText
+          ? [
+              {
+                id: uid(),
+                kind: 'message',
+                author: 'you',
+                text: seedText,
+                time: now(),
+              } as ChatMessage,
+            ]
+          : []),
+        ...seedBoard.map<ChatMessage>((item) => ({
+          id: uid(),
+          kind: 'whiteboard',
+          whiteboard: item,
+          time: item.time,
+        })),
+      ],
       whiteboard: seedBoard,
       typing: [],
       typingReply: null,
