@@ -32,6 +32,7 @@ export interface AgentTask {
   parentTaskId?: string
   assignedAgentId?: string
   dependencies: string[]
+  acceptanceCriteria: string[]
   status: TaskStatus
   result?: string
   error?: string

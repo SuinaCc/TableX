@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyTaskEvent,
   createTask,
+  delegateTask,
   dependenciesSatisfied,
   hasCycle,
   selectReadyTasks,
@@ -79,6 +80,25 @@ describe('dependency scheduling', () => {
     ).task
 
     expect(selectReadyTasks([completedDep, dependent]).map((t) => t.id)).toEqual([dependent.id])
+  })
+})
+
+describe('structured delegation', () => {
+  it('binds a subtask to its parent and assigned agent, preserving acceptance criteria', () => {
+    const parent = createTask({
+      title: '父任务',
+      description: 'D',
+      acceptanceCriteria: ['通过测试'],
+    })
+    const child = delegateTask(parent, 'agent-b', {
+      title: '子任务',
+      description: '子项',
+      acceptanceCriteria: ['输出报告'],
+    })
+
+    expect(child.parentTaskId).toBe(parent.id)
+    expect(child.assignedAgentId).toBe('agent-b')
+    expect(child.acceptanceCriteria).toEqual(['输出报告'])
   })
 })
 

@@ -27,10 +27,12 @@ export interface TaskDraft {
   parentTaskId?: string
   assignedAgentId?: string
   dependencies?: string[]
+  acceptanceCriteria?: string[]
 }
 
 export function createTask(draft: TaskDraft, now: number = Date.now()): AgentTask {
   const dependencies = Array.from(new Set((draft.dependencies ?? []).filter(Boolean)))
+  const acceptanceCriteria = Array.from(new Set((draft.acceptanceCriteria ?? []).filter(Boolean)))
   return {
     id: uid(),
     title: draft.title.trim(),
@@ -38,6 +40,7 @@ export function createTask(draft: TaskDraft, now: number = Date.now()): AgentTas
     ...(draft.parentTaskId ? { parentTaskId: draft.parentTaskId } : {}),
     ...(draft.assignedAgentId ? { assignedAgentId: draft.assignedAgentId } : {}),
     dependencies,
+    acceptanceCriteria,
     status: 'pending',
     createdAt: now,
     updatedAt: now,
@@ -99,6 +102,27 @@ export function selectReadyTasks(tasks: AgentTask[]): AgentTask[] {
     (task) =>
       (task.status === 'pending' || task.status === 'ready') &&
       dependenciesSatisfied(task, tasks),
+  )
+}
+
+/**
+ * Structured delegation: create a subtask bound to a parent task and an
+ * assigned Agent. Delegation goes through this explicit record instead of
+ * free-form text between members.
+ */
+export function delegateTask(
+  parent: AgentTask,
+  agentId: string,
+  draft: TaskDraft,
+  now: number = Date.now(),
+): AgentTask {
+  return createTask(
+    {
+      ...draft,
+      parentTaskId: parent.id,
+      assignedAgentId: agentId,
+    },
+    now,
   )
 }
 
