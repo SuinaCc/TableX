@@ -76,4 +76,34 @@ describe('withProviderGate', () => {
       withProviderGate('gpt', undefined, async () => 'ok'),
     ).resolves.toBe('ok')
   })
+
+  it('queues custom member ids on their own and keeps different ids independent', async () => {
+    const order: string[] = []
+    let releaseFirst!: () => void
+
+    const first = withProviderGate('m-custom-a', undefined, async () => {
+      order.push('a:first:start')
+      await new Promise<void>((resolve) => {
+        releaseFirst = resolve
+      })
+      order.push('a:first:end')
+    })
+    const second = withProviderGate('m-custom-a', undefined, async () => {
+      order.push('a:second')
+    })
+    const other = withProviderGate('m-custom-b', undefined, async () => {
+      order.push('b:only')
+    })
+
+    await tick()
+    // Same custom id stays sequential; a different custom id may run in parallel.
+    expect(order[0]).toBe('a:first:start')
+    await other
+    expect(order).toContain('b:only')
+
+    releaseFirst()
+    await Promise.all([first, second])
+    expect(order.indexOf('a:first:end')).toBeLessThan(order.indexOf('a:second'))
+    expect(order).toContain('b:only')
+  })
 })
