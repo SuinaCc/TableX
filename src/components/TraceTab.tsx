@@ -18,7 +18,6 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { getAgent } from '../data/cast'
-import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import type { AgentActivity, ChatMessage } from '../types'
@@ -74,6 +73,7 @@ function preview(text: string, limit = 86): string {
 export function TraceTab() {
   const messages = useAppStore((state) => state.messages)
   const phaseIndex = useAppStore((state) => state.phaseIndex)
+  const agendaRounds = useAppStore((state) => state.agenda.rounds.length)
   const budgetUsed = useAppStore((state) => state.budgetUsed)
   const runElapsed = useAppStore((state) => state.runElapsed)
   const playing = useAppStore((state) => state.playing)
@@ -243,7 +243,7 @@ export function TraceTab() {
             <span className="trace-stat-label">{t('trace.rounds')}</span>
             <span className="trace-stat-value">
               {Math.max(phaseIndex + 1, 0)}
-              <span className="trace-stat-unit"> / {phases.length}</span>
+              <span className="trace-stat-unit"> / {agendaRounds}</span>
             </span>
           </div>
           <div className="trace-stat">

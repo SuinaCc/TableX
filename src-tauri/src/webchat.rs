@@ -43,6 +43,61 @@ pub struct WebChatProbe {
 
 const ADAPTER: &str = include_str!("../assets/webchat-adapter.js");
 
+/// Web chat UIs clip or reflow very long prompts. Once the prompt bubble is
+/// clipped, the adapter's line-based anchor (which matches the prompt's tail
+/// lines) can no longer locate the turn, and the reply is silently lost.
+///
+/// Cap the injected prompt by keeping the head (goal + constraints) and the
+/// tail (the current-round instruction that the anchor matches), replacing the
+/// dropped middle with a short marker. This keeps one prompt = one reply, which
+/// splitting the prompt into several messages would break.
+const WEB_PROMPT_LIMIT: usize = 8000;
+
+fn boundary_head(chars: &[char], max: usize) -> String {
+    if chars.len() <= max {
+        return chars.iter().collect();
+    }
+    let window = &chars[..max];
+    let cut = window
+        .windows(2)
+        .rposition(|w| w[0] == '\n' && w[1] == '\n')
+        .map(|i| i + 2)
+        .unwrap_or(max);
+    window[..cut].iter().collect()
+}
+
+fn boundary_tail(chars: &[char], max: usize) -> String {
+    if chars.len() <= max {
+        return chars.iter().collect();
+    }
+    let window = &chars[chars.len() - max..];
+    let cut = window
+        .windows(2)
+        .position(|w| w[0] == '\n' && w[1] == '\n')
+        .unwrap_or(0);
+    window[cut..].iter().collect()
+}
+
+fn fit_web_prompt(prompt: &str) -> String {
+    let chars: Vec<char> = prompt.chars().collect();
+    if chars.len() <= WEB_PROMPT_LIMIT {
+        return prompt.to_string();
+    }
+    // Reserve at least 1200 chars at the tail so the anchor's last lines stay
+    // present in the rendered prompt bubble.
+    let tail_budget = (WEB_PROMPT_LIMIT / 3).max(1200);
+    let head_budget = WEB_PROMPT_LIMIT.saturating_sub(tail_budget);
+    let head = boundary_head(&chars, head_budget);
+    let tail = boundary_tail(&chars, tail_budget);
+    let omitted = chars
+        .len()
+        .saturating_sub(head.chars().count() + tail.chars().count());
+    format!(
+        "{}\n\n［中间约 {} 字已省略以适配网页输入框］\n\n{}",
+        head, omitted, tail
+    )
+}
+
 fn safe_label(provider: &str) -> String {
     let mut label: String = provider
         .chars()
@@ -203,7 +258,8 @@ async fn run_ask(
         return Ok(());
     }
 
-    let prompt_json = serde_json::to_string(prompt)
+    let fitted = fit_web_prompt(prompt);
+    let prompt_json = serde_json::to_string(&fitted)
         .map_err(|error| format!("无法编码消息：{error}"))?;
     let send_script = format!("window.__TABLEX_WEB__.send({prompt_json})");
     let sent = eval_json(window, &send_script).await?;
@@ -477,5 +533,26 @@ mod tests {
         assert_eq!(window_title("gpt", None), "ChatGPT 网页版");
         assert_eq!(window_title("gpt", Some("阿严")), "阿严 网页版");
         assert_eq!(window_title("deepseek", Some("")), "网页版聊天");
+    }
+
+    #[test]
+    fn fit_web_prompt_keeps_short_prompts_untouched() {
+        let short = "目标：做个方案\n\n请开始第 3 轮：交叉评审。";
+        assert_eq!(fit_web_prompt(short), short);
+    }
+
+    #[test]
+    fn fit_web_prompt_caps_long_prompts_and_keeps_head_and_tail() {
+        let head = "目标：完成一份可交付方案";
+        let filler = "中间initially初稿内容".repeat(2000);
+        let tail = "请开始第 4 轮：收敛并交付最终 Markdown。";
+        let long = format!("{head}\n\n{filler}\n\n{tail}");
+        assert!(long.chars().count() > WEB_PROMPT_LIMIT);
+
+        let fitted = fit_web_prompt(&long);
+        assert!(fitted.chars().count() < long.chars().count());
+        assert!(fitted.contains(head));
+        assert!(fitted.contains(tail));
+        assert!(fitted.contains("已省略"));
     }
 }

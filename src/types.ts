@@ -72,6 +72,27 @@ export type Phase = {
   title: string
 }
 
+/** Who speaks in one agenda round. */
+export type AgendaSpeakers = 'host' | 'all' | 'selected'
+
+/** One configurable round of a roundtable. */
+export type AgendaRound = {
+  id: string
+  title: string
+  instruction: string
+  speakers: AgendaSpeakers
+  /** Member ids used when speakers === 'selected'. */
+  targets: AgentId[]
+  /** The round whose output is parsed into the final deliverable. */
+  deliver: boolean
+}
+
+/** A room's editable discussion agenda, stored per room. */
+export type Agenda = {
+  version: 1
+  rounds: AgendaRound[]
+}
+
 export type TaskSpec = {
   title: string
   goal: string

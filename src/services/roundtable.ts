@@ -1,4 +1,6 @@
 import type {
+  Agenda,
+  AgendaRound,
   AgentActivityKind,
   AgentId,
   AuthorId,
@@ -9,7 +11,7 @@ import type {
   WhiteboardItem,
 } from '../types'
 import { getAgent } from '../data/cast'
-import { phases } from '../data/phases'
+import { defaultAgenda, phaseTitle } from '../data/agenda'
 import {
   roundtableSystemPrompt,
   streamProvider,
@@ -61,6 +63,8 @@ export type RoundtableOptions = {
   participants?: AgentId[]
   /** Member who opens and closes the discussion. */
   host?: AgentId
+  /** Editable agenda driving the rounds. Defaults to the classic four rounds. */
+  agenda?: Agenda
 }
 
 export type RoundtableResult = {
@@ -69,15 +73,6 @@ export type RoundtableResult = {
 }
 
 const FALLBACK_PARTICIPANTS: AgentId[] = ['claude', 'gpt', 'gemini']
-
-const ROUND_TITLES = phases.map((phase) => `${phase.round} · ${phase.title}`)
-
-const ROUND_INSTRUCTIONS = [
-  '你是主持人。先用两三句话复述你对任务的理解，再给出 3 条执行计划与分工（谁负责什么）。不要展开具体方案。',
-  '独立起草。基于任务和你自己的判断，给出你的方案初稿：定位、MVP 范围、关键取舍、主要风险。你看不到其他成员的草稿。',
-  '交叉评审。下面是全组的初稿。挑出最重要的 3 个问题（同意 / 反对 / 遗漏），并给出你的修正意见。直接、具体。',
-  '收敛并交付。基于任务、初稿和评审，输出最终交付物。严格使用 Markdown：第一行 `# 标题`；随后一段 `> 摘要`；然后用 `## 章节名` 分节。至少包含「定位」「MVP 范围」「风险清单」三节。只输出交付物，不要客套。',
-]
 
 function uid(): string {
   const cryptoObject = globalThis.crypto
@@ -121,10 +116,10 @@ function notesBlock(notes: string[]): string {
   )
 }
 
-function phaseEvent(index: number): RoundtableEvent {
+function phaseEvent(round: AgendaRound, index: number): RoundtableEvent {
   return {
     type: 'phase',
-    phase: phases[index],
+    phase: phaseTitle(round, index),
     index,
   }
 }
@@ -298,13 +293,15 @@ export function followUpPrompt(options: {
 }
 
 /**
- * Run the real 4-round roundtable against the configured providers.
- * Calls are sequential to keep a single visible floor and predictable budget.
+ * Run the roundtable against the configured providers, driven by an editable
+ * agenda. Calls are sequential to keep a single visible floor and a
+ * predictable budget.
  */
 export async function runRoundtable(
   options: RoundtableOptions,
 ): Promise<RoundtableResult> {
   const { task, configs, signal, userNotes, emit } = options
+  const rounds = (options.agenda ?? defaultAgenda()).rounds
   const participants =
     options.participants && options.participants.length > 0
       ? options.participants
@@ -315,24 +312,39 @@ export async function runRoundtable(
       : participants[0]
   const roster = participants.map((id) => getAgent(id).name)
   const hostName = getAgent(host).name
+  // Reserve part of the budget for the delivery round. Without this, burning
+  // 95% during discussion skips the deliverable entirely — the worst outcome,
+  // since producing a deliverable is the whole point of the run.
+  const DELIVERY_RESERVE_RATIO = 0.2
+  const MIN_DELIVERY_TOKENS = 900
   const budget = Math.max(2000, Math.floor(task.budgetTokens))
+  const deliveryReserve = Math.max(
+    MIN_DELIVERY_TOKENS,
+    Math.floor(budget * DELIVERY_RESERVE_RATIO),
+  )
+  const discussionLimit = budget - deliveryReserve
   let usedTokens = 0
 
-  const drafts: Partial<Record<AgentId, string>> = {}
-  const reviews: Partial<Record<AgentId, string>> = {}
-  let plan = ''
+  // Accumulated transcript of completed rounds. Members within a round share
+  // the same context (previous rounds only), so independent drafts stay blind
+  // to each other while reviews and delivery see everything before them.
+  const history: string[] = []
+  let deliverText = ''
+  let capturedDisagreement = false
   let lastSpeaker: AgentId | null = null
 
-  const exhausted = (): boolean => usedTokens >= budget * 0.95
+  const exhausted = (): boolean => usedTokens >= discussionLimit * 0.95
   const aborted = (): boolean => signal.aborted
 
   async function speak(
     agent: AgentId,
-    roundIndex: number,
+    round: AgendaRound,
     prompt: string,
     replyTo?: AuthorId,
   ): Promise<{ text: string; usage: TokenUsage } | null> {
-    if (aborted() || exhausted()) return null
+    // The delivery round is exempt from the exhaustion gate: it must always
+    // run, otherwise the user pays for discussion but gets no result.
+    if (aborted() || (!round.deliver && exhausted())) return null
     const config = configs[agent]
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const id = uid()
@@ -352,18 +364,14 @@ export async function runRoundtable(
         config,
         system: roundtableSystemPrompt(
           agent,
-          {
-            title: ROUND_TITLES[roundIndex],
-            instruction: ROUND_INSTRUCTIONS[roundIndex],
-          },
+          { title: round.title, instruction: round.instruction },
           roster,
         ),
         messages: [{ role: 'user', content: prompt }],
         signal,
-        maxTokens: Math.max(
-          200,
-          Math.min(roundIndex === 3 ? 2000 : 900, budget - usedTokens),
-        ),
+        maxTokens: round.deliver
+          ? 2000
+          : Math.max(200, Math.min(900, budget - usedTokens)),
         handlers: {
           onDelta: (delta) => {
             text += delta
@@ -401,7 +409,7 @@ export async function runRoundtable(
       type: 'activity',
       agent,
       kind: 'write',
-      title: `完成第 ${roundIndex + 1} 轮发言`,
+      title: `完成「${round.title}」发言`,
       detail: `${(inputTokens + outputTokens).toLocaleString()} tokens`,
       duration: formatSeconds(
         (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
@@ -416,131 +424,104 @@ export async function runRoundtable(
     return { text, usage }
   }
 
-  // Round 1 — clarify and plan.
-  emit(phaseEvent(0))
-  emit({
-    type: 'conductor',
-    text: `主持人 ${hostName} 接管：先对齐目标和约束，再开始分工。`,
-  })
-  const planResult = await speak(
-    host,
-    0,
-    [taskBlock(task), notesBlock(userNotes()), '请开始第 1 轮：澄清与计划。'].join('\n\n'),
-  )
-  if (!planResult) {
-    return {
-      status: 'stopped',
-      reason: aborted() ? 'aborted' : 'budget',
+  const allowed = new Set(participants)
+
+  for (let roundIndex = 0; roundIndex < rounds.length; roundIndex += 1) {
+    const round = rounds[roundIndex]
+    if (aborted()) return { status: 'stopped', reason: 'aborted' }
+
+    emit(phaseEvent(round, roundIndex))
+
+    // Resolve who speaks in this round from the agenda.
+    let speakers: AgentId[]
+    if (round.deliver || round.speakers === 'host') {
+      speakers = [host]
+    } else if (round.speakers === 'selected') {
+      speakers = round.targets.filter((id) => allowed.has(id))
+      if (speakers.length === 0) speakers = [host]
+    } else {
+      speakers = participants
+    }
+
+    emit({
+      type: 'conductor',
+      text: round.deliver
+        ? `进入收敛：主持人 ${hostName} 汇总讨论，输出可导出的交付物。`
+        : `进入「${round.title}」：${speakers.length} 位成员依次发言。`,
+    })
+
+    // Members in the same round share only the context from earlier rounds.
+    const sharedBlock = history.length ? `前面的讨论：\n${history.join('\n\n')}` : ''
+    const basePrompt = [
+      taskBlock(task),
+      notesBlock(userNotes()),
+      sharedBlock,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const roundStatements: { agent: AgentId; text: string }[] = []
+
+    for (const agent of speakers) {
+      if (aborted()) return { status: 'stopped', reason: 'aborted' }
+      const result = await speak(
+        agent,
+        round,
+        `${basePrompt}\n\n请开始本轮（${round.title}）。`,
+        lastSpeaker ?? undefined,
+      )
+      if (!result) {
+        return {
+          status: 'stopped',
+          reason: aborted() ? 'aborted' : 'budget',
+        }
+      }
+      roundStatements.push({ agent, text: result.text })
+      if (round.deliver) deliverText = result.text
+    }
+
+    if (roundStatements.length === 0) continue
+
+    // Feed this round forward. Within a round no member sees a peer's draft —
+    // the block is assembled only after everyone has spoken.
+    history.push(
+      `【${round.title}】\n${roundStatements
+        .map((s) => `【${getAgent(s.agent).name}】\n${clip(s.text, 1400)}`)
+        .join('\n\n')}`,
+    )
+
+    // Capture one dissent/risk line for the whiteboard (first occurrence).
+    if (!capturedDisagreement) {
+      const dissenter = roundStatements.find((s) =>
+        /不同意|反对|分歧|不成立|风险/.test(s.text),
+      )
+      if (dissenter) {
+        const sentence =
+          dissenter.text
+            .split(/(?<=[。！？!?])/)
+            .map((part) => part.trim())
+            .find((part) => /不同意|反对|分歧|不成立|风险/.test(part)) ??
+          dissenter.text
+        emit({
+          type: 'whiteboard',
+          item: {
+            id: uid(),
+            category: '分歧',
+            text: clip(sentence, 90),
+            author: dissenter.agent,
+            time: time(),
+          },
+        })
+        capturedDisagreement = true
+      }
     }
   }
-  plan = planResult.text
 
-  // Round 2 — independent drafts.
-  emit(phaseEvent(1))
-  emit({
-    type: 'conductor',
-    text: `进入独立初稿：${participants.length} 位成员依次起草，互不可见，避免互相锚定。`,
-  })
-  for (const agent of participants) {
-    if (aborted()) return { status: 'stopped', reason: 'aborted' }
-    if (exhausted()) return { status: 'stopped', reason: 'budget' }
-    const result = await speak(
-      agent,
-      1,
-      [
-        taskBlock(task),
-        `第 1 轮计划：\n${plan}`,
-        notesBlock(userNotes()),
-        '请开始第 2 轮：独立初稿。',
-      ].join('\n\n'),
-    )
-    if (!result) return { status: 'stopped', reason: aborted() ? 'aborted' : 'budget' }
-    drafts[agent] = result.text
-  }
-
-  // Round 3 — cross review.
-  emit(phaseEvent(2))
-  emit({
-    type: 'conductor',
-    text: '进入交叉评审：每人挑出最重要的三个问题。',
-  })
-  const draftBlock = participants
-    .map(
-      (agent) =>
-        `【${getAgent(agent).name}】\n${clip(drafts[agent] ?? '', 1400)}`,
-    )
-    .join('\n\n')
-  for (const agent of participants) {
-    if (aborted()) return { status: 'stopped', reason: 'aborted' }
-    if (exhausted()) return { status: 'stopped', reason: 'budget' }
-    const result = await speak(
-      agent,
-      2,
-      [
-        taskBlock(task),
-        `全组初稿：\n${draftBlock}`,
-        notesBlock(userNotes()),
-        '请开始第 3 轮：交叉评审。',
-      ].join('\n\n'),
-      lastSpeaker ?? undefined,
-    )
-    if (!result) return { status: 'stopped', reason: aborted() ? 'aborted' : 'budget' }
-    reviews[agent] = result.text
-  }
-
-  const questioner = participants.find((agent) =>
-    /不同意|反对|分歧|不成立|风险/.test(reviews[agent] ?? ''),
-  )
-  if (questioner) {
-    const review = reviews[questioner] ?? ''
-    const sentence =
-      review
-        .split(/(?<=[。！？!?])/)
-        .map((part) => part.trim())
-        .find((part) => /不同意|反对|分歧|不成立|风险/.test(part)) ?? review
-    emit({
-      type: 'whiteboard',
-      item: {
-        id: uid(),
-        category: '分歧',
-        text: clip(sentence, 90),
-        author: questioner,
-        time: time(),
-      },
-    })
-  }
-
-  // Round 4 — converge and deliver.
-  emit(phaseEvent(3))
-  emit({
-    type: 'conductor',
-    text: `进入收敛：主持人 ${hostName} 汇总分歧，输出可导出的交付物。`,
-  })
   if (aborted()) return { status: 'stopped', reason: 'aborted' }
-  if (exhausted()) return { status: 'stopped', reason: 'budget' }
-  const reviewBlock = participants
-    .map(
-      (agent) =>
-        `【${getAgent(agent).name} 的评审】\n${clip(reviews[agent] ?? '', 900)}`,
-    )
-    .join('\n\n')
-  const finalResult = await speak(
-    host,
-    3,
-    [
-      taskBlock(task),
-      `计划：\n${plan}`,
-      `全组初稿：\n${draftBlock}`,
-      reviewBlock,
-      notesBlock(userNotes()),
-      '请开始第 4 轮：收敛并交付最终 Markdown。',
-    ].join('\n\n'),
-  )
-  if (!finalResult) {
-    return { status: 'stopped', reason: aborted() ? 'aborted' : 'budget' }
+  if (!deliverText.trim()) {
+    return { status: 'stopped', reason: 'budget' }
   }
 
-  const deliverable = parseDeliverable(finalResult.text, task)
+  const deliverable = parseDeliverable(deliverText, task)
   const reviewer = participants.find((agent) => agent !== host)
   for (const item of deriveBoardFromDeliverable(deliverable, host, reviewer)) {
     emit({ type: 'whiteboard', item })

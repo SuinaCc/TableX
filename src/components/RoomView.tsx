@@ -9,7 +9,6 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { phases } from '../data/phases'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import { Composer } from './Composer'
@@ -30,6 +29,7 @@ export function RoomView() {
   const runElapsed = useAppStore((state) => state.runElapsed)
   const budgetUsed = useAppStore((state) => state.budgetUsed)
   const phaseIndex = useAppStore((state) => state.phaseIndex)
+  const agendaRounds = useAppStore((state) => state.agenda.rounds.length)
   const task = useAppStore((state) => state.taskSpec)
   const activeRoomId = useAppStore((state) => state.activeRoomId)
   const rooms = useAppStore((state) => state.rooms)
@@ -74,7 +74,7 @@ export function RoomView() {
   const phaseLabel =
     phaseIndex < 0
       ? t('room.meta.pending')
-      : `第 ${Math.min(phaseIndex + 1, phases.length)} / ${phases.length} 轮`
+      : `第 ${Math.min(phaseIndex + 1, agendaRounds)} / ${agendaRounds} 轮`
   const toolCalls = messages.filter(
     (message) =>
       message.kind === 'activity' && message.activity?.kind !== 'handoff',

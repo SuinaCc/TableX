@@ -4,6 +4,7 @@ import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import { useProviderStore } from '../stores/useProviderStore'
 import { Avatar } from './Avatar'
+import { AgendaEditor } from './AgendaEditor'
 
 export function TaskTab() {
   const models = useProviderStore((state) => state.models)
@@ -79,6 +80,8 @@ export function TaskTab() {
           </span>
         </div>
       </div>
+
+      <AgendaEditor />
 
       <div className="inspector-section">
         <div className="inspector-label-row">

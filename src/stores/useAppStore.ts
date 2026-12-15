@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  Agenda,
   AgentId,
   AuthorId,
   ChatMessage,
@@ -7,6 +8,7 @@ import type {
   InspectorTab,
   RoomEntry,
   RoomRunSnapshot,
+  RoomTemplate,
   RunStatus,
   TaskSpec,
   ThemeMode,
@@ -15,7 +17,9 @@ import type {
   WhiteboardItem,
 } from '../types'
 import { getAgent } from '../data/cast'
+import { agendaForTemplate, normalizeAgenda } from '../data/agenda'
 import { blankTask, roomSeeds } from '../data/rooms'
+import { deleteRoomAgenda, loadRoomAgenda, saveRoomAgenda } from '../services/agendaStorage'
 import { t } from '../i18n/zh'
 import {
   isConfigured,
@@ -72,6 +76,8 @@ export type CreateRoomInput = {
   deliverable?: string
   /** Members to seat at the new table; defaults to all saved models. */
   memberIds?: AgentId[]
+  /** Template whose agenda preset seeds the new room. */
+  template?: RoomTemplate
 }
 
 type AppState = {
@@ -116,6 +122,7 @@ type AppState = {
   budgetUsed: number
   phaseIndex: number
   roomMembers: AgentId[]
+  agenda: Agenda
 
   taskSpec: TaskSpec
   runStatus: RunStatus
@@ -188,6 +195,8 @@ type AppState = {
   openTaskSheet: () => void
   closeTaskSheet: () => void
   updateTask: (patch: Partial<TaskSpec>) => void
+  updateAgenda: (agenda: Agenda) => void
+  resetAgenda: () => void
 }
 
 function now(): string {
@@ -376,6 +385,7 @@ function resetRoomState(room: RoomEntry | undefined): Partial<AppState> {
     budgetUsed: 0,
     phaseIndex: -1,
     roomMembers: defaultRoomMembers(),
+    agenda: agendaForTemplate(room?.template ?? 'custom'),
     taskSpec: cloneTask(
       room?.task ?? blankTask(room?.title ?? '未命名圆桌'),
     ),
@@ -446,6 +456,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   phaseIndex: -1,
   roomMembers: defaultRoomMembers(),
 
+  agenda: agendaForTemplate(
+    roomSeeds.find((seed) => seed.id === initialRoomId)?.template ?? 'custom',
+  ),
   taskSpec: cloneTask(
     roomSeeds.find((seed) => seed.id === initialRoomId)?.task ??
       blankTask(
@@ -1044,6 +1057,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const stamp = new Date().toISOString()
     const roomId = `room-${uid()}`
+    const template: RoomTemplate = input.template ?? 'custom'
     const taskSpec: TaskSpec = {
       title,
       goal,
@@ -1055,7 +1069,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await saveRoomRecord({
         roomId,
         title,
-        template: 'custom',
+        template,
         createdAt: stamp,
         updatedAt: stamp,
       })
@@ -1072,6 +1086,12 @@ export const useAppStore = create<AppState>((set, get) => ({
         await saveRoomMembers(roomId, memberIds)
       } catch {
         rosterSaved = false
+      }
+      // Seed this room's editable agenda from the chosen template preset.
+      try {
+        await saveRoomAgenda(roomId, agendaForTemplate(template))
+      } catch {
+        // Agenda stays on the template default in memory if storage fails.
       }
       const entries = await listRoomEntries()
       set({ rooms: entries })
@@ -1122,6 +1142,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // Flush the room's latest snapshot before its rows are removed.
       if (isActive) await persistRoomNow()
       await deleteRoomRecord(roomId)
+      void deleteRoomAgenda(roomId).catch(() => {})
       set({
         rooms: state.rooms.filter((room) => room.id !== roomId),
         adminRoomId: null,
@@ -1179,19 +1200,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     const roomId = get().activeRoomId
     const seq = ++roomLoadSeq
     try {
-      const [storedTask, run, storedMembers] = await Promise.all([
+      const [storedTask, run, storedMembers, storedAgenda] = await Promise.all([
         loadRoomTask(roomId),
         loadRoomRun(roomId),
         loadRoomMembers(roomId).catch(() => undefined),
+        loadRoomAgenda(roomId).catch(() => null),
       ])
       if (seq !== roomLoadSeq || get().activeRoomId !== roomId) return
       const roomMembers = storedMembers ?? defaultRoomMembers()
       if (storedMembers === null) {
         void saveRoomMembers(roomId, roomMembers).catch(() => {})
       }
+      const template =
+        get().rooms.find((entry) => entry.id === roomId)?.template ?? 'custom'
+      const agenda =
+        storedAgenda ?? agendaForTemplate(template)
+      if (storedAgenda === null) {
+        void saveRoomAgenda(roomId, agenda).catch(() => {})
+      }
       if (!run) {
         set({
           roomMembers,
+          agenda,
           ...(storedTask ? { taskSpec: storedTask } : {}),
         })
       } else {
@@ -1212,6 +1242,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         )
         set({
           roomMembers,
+          agenda,
           taskSpec: storedTask ?? run.task,
           runId: run.runId,
           runStatus: status,
@@ -1625,6 +1656,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         configs,
         participants,
         host: participants[0],
+        agenda: get().agenda,
         signal: controller.signal,
         userNotes: () => {
           const messages = get().messages
@@ -1731,5 +1763,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     void saveRoomTask(next, get().activeRoomId)
       .then(() => get().refreshRooms())
       .catch(() => {})
+  },
+
+  updateAgenda: (agenda) => {
+    if (get().runStatus === 'running') return
+    const next = normalizeAgenda(agenda, get().roomMembers)
+    set({ agenda: next })
+    void saveRoomAgenda(get().activeRoomId, next).catch(() => {})
+  },
+
+  resetAgenda: () => {
+    if (get().runStatus === 'running') return
+    const roomId = get().activeRoomId
+    const template =
+      get().rooms.find((entry) => entry.id === roomId)?.template ?? 'custom'
+    const next = agendaForTemplate(template)
+    set({ agenda: next })
+    void saveRoomAgenda(roomId, next).catch(() => {})
+    get().showToast('已恢复模板默认议程')
   },
 }))

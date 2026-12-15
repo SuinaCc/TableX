@@ -59,14 +59,27 @@ export async function probeWebChat(provider: string): Promise<WebChatProbe> {
   return invoke<WebChatProbe>('web_chat_probe', { provider })
 }
 
+/** Tell the user the free channel failed and switching to API costs money. */
+const WEB_FALLBACK_HINT = '网页版失败；如需继续，可在设置中切到该成员的 API 模式重试（会产生 token 费用）。'
+
+function withFallbackHint(message: string): string {
+  if (!message) return message
+  if (message.includes(WEB_FALLBACK_HINT)) return message
+  return `${message} ${WEB_FALLBACK_HINT}`
+}
+
 function toWebChatError(error: unknown): ProviderError {
-  if (typeof error === 'string') return new ProviderError(error)
+  if (typeof error === 'string') return new ProviderError(withFallbackHint(error))
   if (error && typeof error === 'object') {
     const message = (error as { message?: unknown }).message
-    if (typeof message === 'string') return new ProviderError(message)
+    if (typeof message === 'string') {
+      return new ProviderError(withFallbackHint(message))
+    }
   }
-  if (error instanceof Error) return new ProviderError(error.message)
-  return new ProviderError(String(error))
+  if (error instanceof Error) {
+    return new ProviderError(withFallbackHint(error.message))
+  }
+  return new ProviderError(withFallbackHint(String(error)))
 }
 
 /** The web page keeps its own thread, so we send the relevant context each turn. */
@@ -124,7 +137,7 @@ export async function streamViaWebChat(
     })
     if (request.signal.aborted) return
     if (!previous.trim()) {
-      throw new ProviderError('网页版没有返回内容，请重试。')
+      throw toWebChatError('网页版没有返回内容，请重试。')
     }
   } catch (error) {
     if (request.signal.aborted) return

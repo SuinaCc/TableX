@@ -3,9 +3,17 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { getAgent } from '../data/cast'
 import { t } from '../i18n/zh'
+import type { RoomTemplate } from '../types'
 import { useAppStore } from '../stores/useAppStore'
 import { useProviderStore } from '../stores/useProviderStore'
 import { Avatar } from './Avatar'
+
+const TEMPLATES: { id: RoomTemplate; label: string; hint: string }[] = [
+  { id: 'product', label: '方案评审', hint: '四轮：澄清 / 草稿 / 评审 / 交付' },
+  { id: 'code', label: '代码评审', hint: '需求 / 设计 / 代码评审 / 交付' },
+  { id: 'reading', label: '阅读拆解', hint: '焦点 / 提炼 / 质疑 / 交付' },
+  { id: 'custom', label: '自定义', hint: '默认四轮议程，可稍后编辑' },
+]
 
 export function CreateRoomSheet() {
   const open = useAppStore((state) => state.createRoomOpen)
@@ -17,12 +25,14 @@ export function CreateRoomSheet() {
   const [goal, setGoal] = useState('')
   const [deliverable, setDeliverable] = useState('')
   const [memberIds, setMemberIds] = useState<string[]>([])
+  const [template, setTemplate] = useState<RoomTemplate>('custom')
 
   useEffect(() => {
     if (!open) return
     setTitle('')
     setGoal('')
     setDeliverable('')
+    setTemplate('custom')
     setMemberIds(useProviderStore.getState().models.map((entry) => entry.id))
   }, [open])
 
@@ -45,7 +55,7 @@ export function CreateRoomSheet() {
 
   const submit = (): void => {
     if (roomsBusy) return
-    void createRoom({ title, goal, deliverable, memberIds })
+    void createRoom({ title, goal, deliverable, memberIds, template })
   }
 
   return (
@@ -125,6 +135,24 @@ export function CreateRoomSheet() {
                     maxLength={120}
                   />
                 </label>
+
+                <div className="provider-field">
+                  <span className="provider-field-label">议程模板</span>
+                  <div className="template-grid">
+                    {TEMPLATES.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={template === item.id}
+                        className={`template-card${template === item.id ? ' is-selected' : ''}`}
+                        onClick={() => setTemplate(item.id)}
+                      >
+                        <span className="template-card-name">{item.label}</span>
+                        <span className="template-card-hint">{item.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="provider-field">
                   <div className="provider-field-head">
