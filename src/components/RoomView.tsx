@@ -8,9 +8,10 @@ import {
   Square,
   Wrench,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
+import { useAutoScroll } from '../features/meeting/hooks/useAutoScroll'
+import { NewMessageIndicator } from '../features/meeting/components/NewMessageIndicator'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
 import { TaskCard } from './TaskCard'
@@ -32,6 +33,7 @@ export function RoomView() {
   const agendaRounds = useAppStore((state) => state.agenda.rounds.length)
   const task = useAppStore((state) => state.taskSpec)
   const activeRoomId = useAppStore((state) => state.activeRoomId)
+  const runId = useAppStore((state) => state.runId)
   const rooms = useAppStore((state) => state.rooms)
   const roomTitle =
     rooms.find((room) => room.id === activeRoomId)?.title ?? task.title
@@ -39,13 +41,13 @@ export function RoomView() {
   const startLive = useAppStore((state) => state.startLive)
   const stopLive = useAppStore((state) => state.stopLive)
   const toggleInspector = useAppStore((state) => state.toggleInspector)
-  const scrollRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const element = scrollRef.current
-    if (!element) return
-    element.scrollTop = element.scrollHeight
-  }, [messages.length, typing.length])
+  const scopeKey = `${activeRoomId}:${runId ?? ''}`
+  const { containerRef, hasNewMessages, scrollToBottom } = useAutoScroll({
+    messageCount: messages.length,
+    typingCount: typing.length,
+    scopeKey,
+  })
 
   const liveRunning = runStatus === 'running'
   const liveDone = runStatus === 'done'
@@ -146,8 +148,9 @@ export function RoomView() {
           </div>
         </div>
       </header>
-      <div className="room-scroll" ref={scrollRef}>
+      <div className="room-scroll" ref={containerRef}>
         <div className="message-stream">
+          <NewMessageIndicator visible={hasNewMessages} onClick={scrollToBottom} />
           <TaskCard />
           {messages.length === 0 ? (
             <div className="room-empty">

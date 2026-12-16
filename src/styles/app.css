@@ -5691,3 +5691,145 @@
   color: var(--text-3);
   line-height: 1.4;
 }
+
+/* ---------- Sprint 1: meeting timeline and header ---------- */
+
+.meeting-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.meeting-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meeting-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.meeting-header-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.meeting-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.meeting-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.timeline-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.timeline-message-author {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.timeline-message-body {
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.timeline-message.is-host {
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
+}
+
+.timeline-card {
+  background: var(--panel-bg);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+}
+
+.timeline-card-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.timeline-card-body {
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.timeline-card-source,
+.timeline-card-status {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.timeline-phase {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.timeline-activity,
+.timeline-system {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.new-message-indicator {
+  align-self: center;
+  margin: 2px auto 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--panel-bg);
+  border-radius: 999px;
+  background: var(--panel-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.meeting-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meeting-summary-row {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.meeting-summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.meeting-summary-label {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.meeting-control-bar {
+  display: flex;
+  gap: 8px;
+}
