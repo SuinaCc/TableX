@@ -11,7 +11,6 @@ export function Composer() {
   const followUpBusy = useAppStore((state) => state.followUpBusy)
   const sendUserMessage = useAppStore((state) => state.sendUserMessage)
   const stopFollowUp = useAppStore((state) => state.stopFollowUp)
-  const showToast = useAppStore((state) => state.showToast)
   const rosterIds = useAppStore((state) => state.roomMembers)
   const models = useProviderStore((state) => state.models)
   const mentionModels = rosterIds.flatMap((id) =>
@@ -100,9 +99,10 @@ export function Composer() {
           <button
             type="button"
             className="icon-btn"
-            onClick={() => showToast(t('toast.attach'))}
-            title={t('composer.attach')}
-            aria-label={t('composer.attach')}
+            disabled
+            aria-disabled="true"
+            title="附件上传暂未开放"
+            aria-label="附件上传暂未开放"
           >
             <Paperclip size={15} />
           </button>
