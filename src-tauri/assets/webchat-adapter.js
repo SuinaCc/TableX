@@ -215,10 +215,13 @@
 
   function stopButton() {
     const hinted = pick(selectors[provider].stop)
-    if (hinted) return hinted
-    return buttonByLabel(
+    if (usable(hinted)) return hinted
+    // A disabled stop control left in the DOM after generation ends must not
+    // keep `generating` true — that stalls the poller until its hard timeout.
+    const labeled = buttonByLabel(
       /^(停止(回答|生成|响应|输出)?|停|stop( generating| responding| response| output)?|cancel|取消生成)$/i,
     )
+    return usable(labeled) ? labeled : null
   }
 
   /** A site's own login wall must never receive the transcript as input. */

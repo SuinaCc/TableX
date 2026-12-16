@@ -284,6 +284,12 @@ async fn run_ask(
         }
 
         if started.elapsed() > Duration::from_secs(300) {
+            // Some sites keep a "stop" control in the DOM after generation
+            // ends, so `generating` never clears. If we already streamed a
+            // reply, deliver it instead of failing the whole roundtable.
+            if saw_new && !last_text.trim().is_empty() {
+                return Ok(());
+            }
             return Err("网页版响应超时。请检查该窗口是否仍在生成或需要登录。".into());
         }
 
@@ -316,9 +322,15 @@ async fn run_ask(
                                 message: None,
                             });
                         }
-                        if !generating
-                            && !last_text.trim().is_empty()
-                            && last_change.elapsed() >= Duration::from_millis(2200)
+                        // Normal case: the site dropped its stop control.
+                        // Fallback: some sites leave the control in the DOM so
+                        // `generating` stays true forever — a settled transcript
+                        // for a while is enough to treat the reply as complete.
+                        let settled = last_change.elapsed() >= Duration::from_millis(2200);
+                        let settled_fallback =
+                            last_change.elapsed() >= Duration::from_secs(8);
+                        if !last_text.trim().is_empty()
+                            && ((!generating && settled) || settled_fallback)
                         {
                             return Ok(());
                         }

@@ -82,6 +82,26 @@ function toWebChatError(error: unknown): ProviderError {
   return new ProviderError(withFallbackHint(String(error)))
 }
 
+/**
+ * Decide whether a web-chat call should fail.
+ *
+ * Replies arrive incrementally through `replace` events. The Rust poller can
+ * time out while waiting for the site's "generating" flag to clear (common on
+ * long roundtable prompts), yet the whole reply may already be in `collected`.
+ * In that case a late backend error must NOT discard the reply — otherwise a
+ * single member's slow web session aborts the entire roundtable.
+ */
+export function webChatFailure(
+  error: unknown | null,
+  collected: string,
+  aborted: boolean,
+): ProviderError | null {
+  if (aborted) return null
+  if (collected.trim()) return null
+  if (error !== null) return toWebChatError(error)
+  return toWebChatError('网页版没有返回内容，请重试。')
+}
+
 /** The web page keeps its own thread, so we send the relevant context each turn. */
 export function webPromptFrom(request: StreamRequest): string {
   const parts: string[] = []
@@ -127,6 +147,7 @@ export async function streamViaWebChat(
   }
   request.signal.addEventListener('abort', stop, { once: true })
 
+  let caught: unknown | null = null
   try {
     await invoke('web_chat_ask', {
       provider,
@@ -135,14 +156,12 @@ export async function streamViaWebChat(
       prompt: webPromptFrom(request),
       onEvent: channel,
     })
-    if (request.signal.aborted) return
-    if (!previous.trim()) {
-      throw toWebChatError('网页版没有返回内容，请重试。')
-    }
   } catch (error) {
-    if (request.signal.aborted) return
-    throw toWebChatError(error)
+    caught = error
   } finally {
     request.signal.removeEventListener('abort', stop)
   }
+
+  const failure = webChatFailure(caught, previous, request.signal.aborted)
+  if (failure) throw failure
 }
