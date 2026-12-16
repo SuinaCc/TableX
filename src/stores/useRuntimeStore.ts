@@ -29,7 +29,7 @@ import type { ToolDefinition, ToolHandler } from '../services/tool/types'
 import { createSkillRegistry } from '../services/skill/registry'
 import type { SkillDefinition } from '../services/skill/types'
 
-type RuntimeState = {
+export interface RuntimeState {
   positions: DiscussionPosition[]
   disagreements: Disagreement[]
   decisions: MeetingDecision[]

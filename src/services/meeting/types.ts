@@ -26,6 +26,9 @@ export interface DiscussionPosition {
   position: string
   evidence: string[]
   confidence?: number
+  /** Meeting scope; absent means not yet tied to a room/run. */
+  roomId?: string
+  runId?: string
 }
 
 /** A recorded conflict between two or more positions on the same topic. */
@@ -35,6 +38,8 @@ export interface Disagreement {
   positions: string[]
   status: DisagreementStatus
   resolution?: string
+  roomId?: string
+  runId?: string
 }
 
 /** Structured host decision; unresolved issues are preserved instead of forced consensus. */
@@ -45,4 +50,6 @@ export interface MeetingDecision {
   rejectedPositions: string[]
   unresolvedIssues: string[]
   actionItems: string[]
+  roomId?: string
+  runId?: string
 }
