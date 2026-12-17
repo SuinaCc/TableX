@@ -98,6 +98,7 @@ export const zh = {
   'msg.reply': '回复',
 
   'inspector.title': '检查器',
+  'inspector.overview': '概览',
   'inspector.task': '任务',
   'inspector.whiteboard': '白板',
   'inspector.deliverable': '交付物',

@@ -404,7 +404,7 @@ function resetRoomState(room: RoomEntry | undefined): Partial<AppState> {
     historyBusy: false,
     whiteboardUnread: false,
     deliverableUnread: false,
-    inspectorTab: 'task',
+    inspectorTab: 'overview',
     invitePickerOpen: false,
   }
 }
@@ -438,7 +438,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsModelId: null,
   paletteOpen: false,
   inspectorOpen: initialInspectorOpen,
-  inspectorTab: 'task',
+  inspectorTab: 'overview',
   search: '',
   toast: null,
   whiteboardUnread: false,

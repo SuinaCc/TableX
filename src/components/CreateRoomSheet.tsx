@@ -9,10 +9,10 @@ import { useProviderStore } from '../stores/useProviderStore'
 import { Avatar } from './Avatar'
 
 const TEMPLATES: { id: RoomTemplate; label: string; hint: string }[] = [
-  { id: 'product', label: '方案评审', hint: '四轮：澄清 / 草稿 / 评审 / 交付' },
-  { id: 'code', label: '代码评审', hint: '需求 / 设计 / 代码评审 / 交付' },
-  { id: 'reading', label: '阅读拆解', hint: '焦点 / 提炼 / 质疑 / 交付' },
-  { id: 'custom', label: '自定义', hint: '默认四轮议程，可稍后编辑' },
+  { id: 'product', label: '方案评审', hint: '澄清 · 草稿 · 评审 · 交付' },
+  { id: 'code', label: '代码评审', hint: '需求 · 设计 · 评审 · 交付' },
+  { id: 'reading', label: '阅读拆解', hint: '焦点 · 提炼 · 质疑 · 交付' },
+  { id: 'custom', label: '自定义', hint: '默认议程，稍后可编辑' },
 ]
 
 export function CreateRoomSheet() {
@@ -202,6 +202,23 @@ export function CreateRoomSheet() {
                   {models.length === 0 ? (
                     <div className="private-picker-empty">
                       {t('createRoom.membersEmpty')}
+                    </div>
+                  ) : null}
+                  {memberIds.length > 0 ? (
+                    <div className="roster-preview" aria-label="专家阵容预览">
+                      {memberIds.map((id) => {
+                        const member = getAgent(id)
+                        const isHost = member.role.includes('主持')
+                        return (
+                          <span className="roster-preview-item" key={id}>
+                            <Avatar author={id} size="xs" />
+                            <span>{member.name}</span>
+                            <span className="roster-preview-role">
+                              {isHost ? '主持' : member.role || '成员'}
+                            </span>
+                          </span>
+                        )
+                      })}
                     </div>
                   ) : null}
                 </div>

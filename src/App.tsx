@@ -95,13 +95,6 @@ export default function App() {
   return (
     <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
       <div className="app-frame">
-        <div className="wallpaper" aria-hidden="true">
-          <span className="orb orb-a" />
-          <span className="orb orb-b" />
-          <span className="orb orb-c" />
-          <span className="grain" />
-        </div>
-
         <div className="app-window">
           <TitleBar />
           <div className="app-body">

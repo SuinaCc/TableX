@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useAppStore } from '../../../stores/useAppStore'
 import { useRuntimeStore, type RuntimeState } from '../../../stores/useRuntimeStore'
-import { buildTimeline } from '../adapters/meetingEventAdapter'
+import { buildTimeline, structuredEvents } from '../adapters/meetingEventAdapter'
 import { projectScoped } from '../adapters/runtimeProjection'
 import type { MeetingEventViewModel, ScopedRecord } from '../types'
 
@@ -23,10 +23,6 @@ export function useMeetingProjection(roomId: string, runId?: string): MeetingPro
   const disagreements = useRuntimeStore((state: RuntimeState) => state.disagreements)
   const decisions = useRuntimeStore((state: RuntimeState) => state.decisions)
 
-  const events = useMemo(
-    () => buildTimeline(messages, roomId, runId),
-    [messages, roomId, runId],
-  )
   const scopedPositions = useMemo(
     () => projectScoped(positions, roomId, runId),
     [positions, roomId, runId],
@@ -38,6 +34,15 @@ export function useMeetingProjection(roomId: string, runId?: string): MeetingPro
   const scopedDecisions = useMemo(
     () => projectScoped(decisions, roomId, runId),
     [decisions, roomId, runId],
+  )
+
+  // Message stream first; real scoped structured records appended as conclusions.
+  const events = useMemo(
+    () => [
+      ...buildTimeline(messages, roomId, runId),
+      ...structuredEvents(scopedPositions, scopedDisagreements, scopedDecisions),
+    ],
+    [messages, roomId, runId, scopedPositions, scopedDisagreements, scopedDecisions],
   )
 
   return { events, scopedPositions, scopedDisagreements, scopedDecisions }

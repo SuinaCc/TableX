@@ -1,4 +1,4 @@
-import type { RunStatus } from '../../types'
+import type { ChatMessage, RunStatus } from '../../types'
 
 /**
  * Sprint 1: meeting timeline view-model types.
@@ -29,6 +29,9 @@ export interface MeetingEventViewModel {
   /** Original entity id used for citation jumps; never synthesized. */
   sourceId?: string
   status?: string
+  /** Original message, kept so the timeline can delegate to the real rich
+   * row components (reply jumps, copy, activity icons, board links). */
+  raw?: ChatMessage
 }
 
 /** Records that may be tied to a meeting scope; missing scope means unscoped. */

@@ -137,6 +137,7 @@ export type RoomRunSnapshot = {
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type InspectorTab =
+  | 'overview'
   | 'task'
   | 'trace'
   | 'whiteboard'

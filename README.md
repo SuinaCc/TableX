@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/SuinaCc/TableX/actions/workflows/ci.yml/badge.svg)](https://github.com/SuinaCc/TableX/actions/workflows/ci.yml)
 [![Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](#安装)
-[![Version](https://img.shields.io/badge/version-v0.20.0-blue)](#版本记录)
+[![Version](https://img.shields.io/badge/version-v0.21.0-blue)](#版本记录)
 [![License](https://img.shields.io/badge/license-TBD-lightgrey)](#许可证)
 
 </div>

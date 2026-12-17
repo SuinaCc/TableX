@@ -1,6 +1,6 @@
 [package]
 name = "tablex"
-version = "0.20.0"
+version = "0.21.0"
 description = "TableX · AI roundtable desktop"
 authors = ["TableX"]
 edition = "2021"

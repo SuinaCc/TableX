@@ -11,9 +11,15 @@ import {
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import { useAutoScroll } from '../features/meeting/hooks/useAutoScroll'
+import { useMeetingProjection } from '../features/meeting/hooks/useMeetingProjection'
+import { deriveMeetingStatus } from '../features/meeting/utils/meetingStatus'
+import { ConnectedExpertPresenceBar } from '../features/meeting/components/ExpertPresenceBar'
+import { MeetingHeader } from '../features/meeting/components/MeetingHeader'
+import { MeetingProgress } from '../features/meeting/components/MeetingProgress'
+import { MeetingTimeline } from '../features/meeting/components/MeetingTimeline'
 import { NewMessageIndicator } from '../features/meeting/components/NewMessageIndicator'
+import { TypingBlock } from './TypingBlock'
 import { Composer } from './Composer'
-import { MessageList } from './MessageList'
 import { TaskCard } from './TaskCard'
 
 function formatDuration(ms: number): string {
@@ -42,6 +48,9 @@ export function RoomView() {
   const stopLive = useAppStore((state) => state.stopLive)
   const toggleInspector = useAppStore((state) => state.toggleInspector)
 
+  // Real scoped timeline projection: messages + real runtime records only.
+  const { events } = useMeetingProjection(activeRoomId ?? '', runId ?? undefined)
+
   const scopeKey = `${activeRoomId}:${runId ?? ''}`
   const { containerRef, hasNewMessages, scrollToBottom } = useAutoScroll({
     messageCount: messages.length,
@@ -51,24 +60,29 @@ export function RoomView() {
 
   const liveRunning = runStatus === 'running'
   const liveDone = runStatus === 'done'
-  const liveStopped = runStatus === 'stopped'
-  const liveError = runStatus === 'error'
 
-  const status = liveRunning
-    ? 'discussing'
-    : liveDone
-      ? 'done'
-      : liveStopped || liveError
-        ? 'paused'
-        : 'idle'
+  // Display status is derived from the real RunStatus state machine only.
+  const displayStatus = deriveMeetingStatus({ runStatus })
+  const statusTone =
+    displayStatus === 'discussing'
+      ? 'discussing'
+      : displayStatus === 'done'
+        ? 'done'
+        : displayStatus === 'waiting'
+          ? 'waiting'
+          : displayStatus === 'error'
+            ? 'error'
+            : displayStatus === 'stopped'
+              ? 'paused'
+              : 'idle'
 
   const statusLabel = liveRunning
     ? t('room.status.discussing')
     : liveDone
       ? t('room.status.done')
-      : liveStopped
+      : runStatus === 'stopped'
         ? '已停止'
-        : liveError
+        : runStatus === 'error'
           ? '运行出错'
           : t('room.status.idle')
 
@@ -88,66 +102,66 @@ export function RoomView() {
       ? '停止'
       : '再次运行'
 
+  const headerMeta = (
+    <div className="run-meta">
+      <span className="run-task">{task.title}</span>
+      <span className="run-stat">
+        <Clock3 size={10} />
+        <span className="run-stat-value">{elapsedLabel}</span>
+      </span>
+      <span className="run-stat">
+        <ListTree size={10} />
+        <span className="run-stat-value">{phaseLabel}</span>
+      </span>
+      <span className="run-stat run-stat-tokens">
+        <Coins size={10} />
+        <span className="run-stat-value">{budgetUsed.toLocaleString()}</span>
+        <span className="run-stat-unit">/ {tokenLabel}</span>
+      </span>
+      <span className="run-stat run-stat-tools">
+        <Wrench size={10} />
+        <span className="run-stat-value">{toolCalls}</span>
+        <span className="run-stat-unit">{t('room.meta.tools')}</span>
+      </span>
+    </div>
+  )
+
+  const headerControls = (
+    <>
+      <MeetingProgress current={phaseIndex < 0 ? 0 : phaseIndex} total={agendaRounds} />
+      {displayStatus !== 'idle' ? (
+        <button
+          type="button"
+          className={`ctrl primary ${liveRunning ? 'is-stop' : ''}`}
+          onClick={() => (liveRunning ? stopLive() : void startLive())}
+          title={primaryLabel}
+          aria-label={primaryLabel}
+        >
+          {liveRunning ? <Square size={13} /> : <RotateCcw size={16} />}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={`ctrl ${inspectorOpen ? 'is-on' : ''}`}
+        onClick={toggleInspector}
+        title={t('room.inspector')}
+        aria-label={t('room.inspector')}
+      >
+        <PanelRight size={15} />
+      </button>
+    </>
+  )
+
   return (
     <section className="room-view">
-      <header className="room-header">
-        <div className="room-head-top">
-          <div className="room-title-block">
-            <div className="room-title-row">
-              <h1>{roomTitle}</h1>
-              <span className={`status-pill is-${status}`}>
-                <span className="status-dot" />
-                {statusLabel}
-              </span>
-            </div>
-            <div className="room-subtitle run-meta">
-              <span className="run-task">{task.title}</span>
-              <span className="run-stat">
-                <Clock3 size={10} />
-                <span className="run-stat-value">{elapsedLabel}</span>
-              </span>
-              <span className="run-stat">
-                <ListTree size={10} />
-                <span className="run-stat-value">{phaseLabel}</span>
-              </span>
-              <span className="run-stat run-stat-tokens">
-                <Coins size={10} />
-                <span className="run-stat-value">
-                  {budgetUsed.toLocaleString()}
-                </span>
-                <span className="run-stat-unit">/ {tokenLabel}</span>
-              </span>
-              <span className="run-stat run-stat-tools">
-                <Wrench size={10} />
-                <span className="run-stat-value">{toolCalls}</span>
-                <span className="run-stat-unit">{t('room.meta.tools')}</span>
-              </span>
-            </div>
-          </div>
-          <div className="room-controls">
-            {status !== 'idle' ? (
-              <button
-                type="button"
-                className={`ctrl primary ${liveRunning ? 'is-stop' : ''}`}
-                onClick={() => (liveRunning ? stopLive() : void startLive())}
-                title={primaryLabel}
-                aria-label={primaryLabel}
-              >
-                {liveRunning ? <Square size={13} /> : <RotateCcw size={16} />}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`ctrl ${inspectorOpen ? 'is-on' : ''}`}
-              onClick={toggleInspector}
-              title={t('room.inspector')}
-              aria-label={t('room.inspector')}
-            >
-              <PanelRight size={15} />
-            </button>
-          </div>
-        </div>
-      </header>
+      <MeetingHeader
+        title={roomTitle}
+        statusLabel={statusLabel}
+        statusTone={statusTone}
+        meta={headerMeta}
+        controls={headerControls}
+      />
+      <ConnectedExpertPresenceBar />
       <div className="room-scroll" ref={containerRef}>
         <div className="message-stream">
           <NewMessageIndicator visible={hasNewMessages} onClick={scrollToBottom} />
@@ -172,7 +186,8 @@ export function RoomView() {
               </div>
             </div>
           ) : null}
-          <MessageList />
+          <MeetingTimeline events={events} />
+          <TypingBlock ids={typing} />
         </div>
       </div>
       <Composer />
