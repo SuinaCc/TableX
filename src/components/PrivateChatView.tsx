@@ -20,6 +20,12 @@ import { MessageRow } from './MessageRow'
 // Stable reference: a fresh `[]` inside the selector would re-render forever.
 const EMPTY_MESSAGES: PrivateChatMessage[] = []
 
+const PRIVATE_SUGGESTIONS = [
+  '帮我把这个想法拆成三个可执行步骤',
+  '从这个方案里挑出三个最关键的风险',
+  '给我一个更简单、成本更低的替代方案',
+]
+
 function PrivateChatInner({ agentId }: { agentId: AgentId }) {
   const agent = getAgent(agentId)
   const config = useProviderStore((state) => state.configs[agentId])
@@ -66,7 +72,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
     if (!text) return
     if (!configured) {
       showToast(t('private.needKey'))
-      openSettings()
+      openSettings(agentId, 'models')
       return
     }
     if (streaming) return
@@ -76,7 +82,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
       if (result === 'no-key') {
         setValue(text)
         showToast(t('private.needKey'))
-        openSettings()
+        openSettings(agentId, 'models')
       } else if (result === 'busy') {
         setValue((current) => current || text)
       }
@@ -104,7 +110,9 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
                     ? t('private.webBadge')
                     : t('private.connected')}
                 </span>
-              ) : null}
+              ) : (
+                <span className="private-offline">未配置</span>
+              )}
             </div>
             <p>
               {config?.mode === 'web'
@@ -117,7 +125,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
           <button
             type="button"
             className="icon-btn"
-            onClick={() => openSettings()}
+            onClick={() => openSettings(agentId, 'models')}
             title={t('private.settings')}
             aria-label={t('private.settings')}
           >
@@ -137,17 +145,54 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
         }}
       >
         <div className="private-thread">
-          {!configured ? (
+          {!configured && messages.length > 0 ? (
             <div className="private-banner is-offline">
               <KeyRound size={12} />
               <span>{t('private.setup')}</span>
               <button
                 type="button"
                 className="private-banner-action"
-                onClick={() => openSettings()}
+                onClick={() => openSettings(agentId, 'models')}
               >
                 {t('private.setupAction')}
               </button>
+            </div>
+          ) : null}
+
+          {messages.length === 0 ? (
+            <div className="private-empty">
+              <Avatar author={agentId} size="lg" />
+              <h2>和 {agent.name} 单独聊聊</h2>
+              <p>
+                {configured
+                  ? '直接提问，或从下面的建议开始。'
+                  : '还没有连接模型，配置后即可开始对话。'}
+              </p>
+              {configured ? (
+                <div className="private-suggestions">
+                  {PRIVATE_SUGGESTIONS.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className="private-suggestion"
+                      onClick={() => {
+                        setValue(item)
+                        textareaRef.current?.focus()
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => openSettings(agentId, 'models')}
+                >
+                  {t('private.setupAction')}
+                </button>
+              )}
             </div>
           ) : null}
 
@@ -185,7 +230,7 @@ function PrivateChatInner({ agentId }: { agentId: AgentId }) {
               <button
                 type="button"
                 className="private-banner-action"
-                onClick={() => openSettings()}
+                onClick={() => openSettings(agentId, 'models')}
               >
                 {t('private.openSettings')}
               </button>

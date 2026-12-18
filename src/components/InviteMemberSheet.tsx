@@ -27,7 +27,7 @@ export function InviteMemberSheet() {
 
   const configure = (): void => {
     close()
-    openSettings()
+    openSettings(undefined, 'models')
   }
 
   return (
@@ -59,8 +59,8 @@ export function InviteMemberSheet() {
                 type="button"
                 className="icon-btn"
                 onClick={close}
-                aria-label={t('common.close')}
-                title={t('common.close')}
+                aria-label={`${t('common.close')}${t('room.inviteTitle')}`}
+                title={`${t('common.close')}${t('room.inviteTitle')}`}
               >
                 <X size={16} />
               </button>

@@ -83,6 +83,22 @@ function toWebChatError(error: unknown): ProviderError {
 }
 
 /**
+ * Page chrome (disclaimers, "thinking" toggles, "latest reply" buttons) must
+ * never be accepted as a model reply. The adapter already strips these, but a
+ * second guard here keeps a site redesign from feeding chrome into the
+ * roundtable as if it were an answer.
+ */
+const WEB_NOISE_RE =
+  /(?:chatgpt|gemini|claude)\s*(?:可能会出错|can (?:still )?make mistakes)[^。.\n]*[。.]?|请核查重要信息[。.]?|最新一条回复|跳(?:到|至)最新回复|显示思路|隐藏思路|收起思路|思考过程|正在思考|思考|thinking|thought for \d+\s*s/gi
+
+export function isMeaningfulWebReply(text: string): boolean {
+  const stripped = text
+    .replace(WEB_NOISE_RE, ' ')
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+  return stripped.length > 0
+}
+
+/**
  * Decide whether a web-chat call should fail.
  *
  * Replies arrive incrementally through `replace` events. The Rust poller can
@@ -97,7 +113,7 @@ export function webChatFailure(
   aborted: boolean,
 ): ProviderError | null {
   if (aborted) return null
-  if (collected.trim()) return null
+  if (isMeaningfulWebReply(collected)) return null
   if (error !== null) return toWebChatError(error)
   return toWebChatError('网页版没有返回内容，请重试。')
 }

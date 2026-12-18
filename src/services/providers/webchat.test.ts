@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { webChatFailure, webPromptFrom } from './webchat'
+import {
+  isMeaningfulWebReply,
+  webChatFailure,
+  webPromptFrom,
+} from './webchat'
 import type { StreamRequest } from './types'
 
 function request(messages: StreamRequest['messages'], system = ''): StreamRequest {
@@ -47,6 +51,22 @@ describe('webChatFailure', () => {
   it('treats whitespace-only streaming output as no reply', () => {
     const failure = webChatFailure(new Error('超时'), '\n\t  ', false)
     expect(failure).not.toBeNull()
+  })
+
+  it('rejects page chrome and disclaimers collected as if they were a reply', () => {
+    const chrome = 'ChatGPT 可能会出错。请核查重要信息。 最新一条回复 思考'
+    expect(isMeaningfulWebReply(chrome)).toBe(false)
+    expect(isMeaningfulWebReply('思考')).toBe(false)
+    expect(isMeaningfulWebReply('雪在文学中常被用来象征孤独与纯洁。')).toBe(true)
+    const failure = webChatFailure(null, chrome, false)
+    expect(failure).not.toBeNull()
+    expect(failure?.message).toContain('没有返回内容')
+  })
+
+  it('keeps a real reply even when a trailing disclaimer is attached', () => {
+    const reply = '雪在文学中常被用来象征孤独与纯洁。 ChatGPT 可能会出错。请核查重要信息。'
+    expect(isMeaningfulWebReply(reply)).toBe(true)
+    expect(webChatFailure(new Error('超时'), reply, false)).toBeNull()
   })
 })
 

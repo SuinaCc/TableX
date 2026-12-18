@@ -283,7 +283,7 @@ async fn run_ask(
             return Ok(());
         }
 
-        if started.elapsed() > Duration::from_secs(300) {
+        if started.elapsed() > Duration::from_secs(420) {
             // Some sites keep a "stop" control in the DOM after generation
             // ends, so `generating` never clears. If we already streamed a
             // reply, deliver it instead of failing the whole roundtable.
@@ -305,9 +305,11 @@ async fn run_ask(
                         .to_string();
                     let generating =
                         value.get("generating").and_then(Value::as_bool) == Some(true);
+                    let pending =
+                        value.get("pending").and_then(Value::as_bool) == Some(true);
 
                     if (count > baseline_count || text != baseline_text)
-                        && !text.is_empty()
+                        && !text.trim().is_empty()
                     {
                         saw_new = true;
                     }
@@ -328,7 +330,7 @@ async fn run_ask(
                         // for a while is enough to treat the reply as complete.
                         let settled = last_change.elapsed() >= Duration::from_millis(2200);
                         let settled_fallback =
-                            last_change.elapsed() >= Duration::from_secs(8);
+                            last_change.elapsed() >= Duration::from_secs(12);
                         if !last_text.trim().is_empty()
                             && ((!generating && settled) || settled_fallback)
                         {
@@ -336,8 +338,24 @@ async fn run_ask(
                         }
                     }
 
-                    if !saw_new && started.elapsed() > Duration::from_secs(90) {
-                        return Err("网页版没有产生新回复。请确认已登录且输入框可用。".into());
+                    // The composer still holds our prompt well after send():
+                    // the site never submitted it (disabled send button, stale
+                    // login, editor not accepting input). Fail fast with a
+                    // message the user can act on instead of waiting minutes.
+                    if !saw_new && pending && started.elapsed() > Duration::from_secs(20) {
+                        return Err(
+                            "网页版消息没有发出（输入框仍有内容）。请打开网页版窗口确认已登录且输入框可正常发送后重试。"
+                                .into(),
+                        );
+                    }
+
+                    if !saw_new && started.elapsed() > Duration::from_secs(150) {
+                        let message = if pending {
+                            "网页版没有产生新回复：消息似乎没有发出（输入框仍有内容）。请打开网页版窗口确认已登录且可发送。"
+                        } else {
+                            "网页版没有产生新回复。请确认已登录且输入框可用。"
+                        };
+                        return Err(message.into());
                     }
                 }
             }

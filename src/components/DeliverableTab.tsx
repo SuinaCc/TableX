@@ -17,6 +17,7 @@ export function DeliverableTab() {
           <FileText size={18} />
         </div>
         <div className="empty-title">{t('inspector.deliverable')}</div>
+        <div className="trace-empty-hint">{t('deliverable.emptyHint')}</div>
       </div>
     )
   }

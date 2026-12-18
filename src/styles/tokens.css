@@ -1,46 +1,74 @@
 /*
- * TableX design tokens — Visual Direction 1.0 (Editorial Minimalism).
+ * TableX design tokens — Visual Direction 2.0 (Crafted Calm).
  *
- * Legacy variable names are kept as aliases so the existing stylesheet follows
- * the new palette without a 5000-line rewrite. New semantic tokens are added
- * for components built in later phases.
+ * Warm paper / warm graphite palette, deep pine accent, layered surfaces and
+ * soft elevation. Legacy variable names are kept as aliases so the 5800-line
+ * legacy stylesheet keeps working while visual-2.css overrides the shell,
+ * meeting stage and panels. See docs/DESIGN-BOOK.md.
  */
 
 :root {
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
+    "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display",
+    "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas,
     "Liberation Mono", monospace;
 
-  --radius-window: 12px;
-  --radius-panel: 14px;
-  --radius-card: 12px;
-  --radius-control: 10px;
-  --radius-tag: 7px;
+  /* Typography scale (Chinese minimum 11.5px, body >= 13px) */
+  --text-display: 26px;  --leading-display: 32px;
+  --text-h1: 21px;       --leading-h1: 28px;
+  --text-h2: 16px;       --leading-h2: 24px;
+  --text-h3: 13.5px;     --leading-h3: 20px;
+  --text-body: 13.5px;   --leading-body: 1.65;
+  --text-sm: 12.5px;     --leading-sm: 1.6;
+  --text-meta: 12px;     --leading-meta: 1.4;
+  --text-kicker: 11.5px; --leading-kicker: 1.35;
 
-  /* Editorial spacing scale — 8px base */
-  --space-1: 8px;
-  --space-2: 12px;
-  --space-3: 16px;
-  --space-4: 24px;
-  --space-5: 32px;
+  /* Spacing — 4px base */
+  --space-0-5: 2px; --space-1: 4px;  --space-2: 8px;  --space-3: 12px;
+  --space-4: 16px;  --space-5: 20px; --space-6: 24px; --space-7: 32px;
+  --space-8: 40px;  --space-9: 48px;
+
+  /* Radius */
+  --radius-xs: 6px; --radius-sm: 8px; --radius-md: 10px; --radius-lg: 12px;
+  --radius-xl: 16px; --radius-2xl: 20px; --radius-full: 999px;
+  /* Legacy radius aliases */
+  --radius-window: 12px;
+  --radius-panel: 16px;
+  --radius-card: 12px;
+  --radius-control: 9px;
+  --radius-tag: 6px;
+
+  /* Motion */
+  --dur-instant: 90ms;
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --dur-page: 420ms;
+  --dur-feedback: 120ms;
+  --dur-message: 200ms;
+  --dur-panel: 240ms;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
-  /* Motion durations (ms) — quiet, never infinite and loud */
-  --dur-page: 160ms;
-  --dur-panel: 180ms;
-  --dur-message: 140ms;
-  --dur-feedback: 100ms;
+  /* Member identity colors — small areas only */
+  --member-claude: #d97757;
+  --member-gpt: #10a37f;
+  --member-gemini: #7c8cff;
+  --member-you: #3b6fd4;
 
+  /* Legacy glass hooks — kept at zero; only L3 overlays use blur */
   --glass-blur: 0px;
   --glass-sat: 100%;
+  --noise-opacity: 0;
 
-  /* Expert identity colors — local accents only, never fill a whole message */
+  /* Expert identity aliases (legacy) */
   --expert-host: #526b5d;
   --expert-researcher: #6b7f95;
   --expert-critic: #a9695a;
@@ -48,45 +76,71 @@
   --expert-observer: #6e706b;
 }
 
-/* --------------------------------- Light (baseline) --------------------------------- */
+/* --------------------------------- Light --------------------------------- */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --canvas: #f7f7f5;
+  --canvas: #f3f2ee;
+  --pane: #eeede7;
   --surface: #ffffff;
-  --surface-secondary: #f1f1ee;
-  --surface-hover: #ebebe7;
-  --text-primary: #20211f;
-  --text-secondary: #74766f;
-  --text-tertiary: #a0a198;
-  --border: #e6e6e1;
-  --border-strong: #d5d6cf;
-  --accent: #526b5d;
-  --accent-strong: #3f574a;
-  --accent-soft: #e9f0ea;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ecebe5;
+  --surface-hover: #e6e5de;
+  --surface-secondary: #f0efea;
 
-  /* Semantic status — always paired with text/icon, never color alone */
-  --status-running: #477a9b;
-  --status-running-soft: #eaf2f7;
-  --status-success: #4e8064;
-  --status-success-soft: #eaf2ec;
-  --status-warning: #a8793e;
-  --status-warning-soft: #f7f0e5;
-  --status-danger: #b65d58;
-  --status-danger-soft: #f8eceb;
-  --status-neutral: #777970;
-  --status-neutral-soft: #f0f0ec;
+  --text-primary: #1c1e1a;
+  --text-secondary: #5e6159;
+  --text-tertiary: #7e8077;
+  --text-inverse: #ffffff;
 
-  /* Legacy aliases → new palette */
+  --border: #e2e1d9;
+  --border-strong: #cdcfc5;
+
+  --accent: #2f5d4a;
+  --accent-strong: #254b3c;
+  --accent-hover: #254b3c;
+  --accent-soft: #e3eee7;
+  --accent-contrast: #ffffff;
+  --accent-ring: rgba(47, 93, 74, 0.26);
+
+  --gold: #a67a2e;
+  --gold-soft: #f6eedd;
+
+  /* Semantic status — always paired with text or icon */
+  --status-running: #3c6e8f;
+  --status-running-soft: #e7f0f6;
+  --status-success: #3f7a5c;
+  --status-success-soft: #e6f0ea;
+  --status-warning: #a16d2b;
+  --status-warning-soft: #f7efe2;
+  --status-danger: #b04e47;
+  --status-danger-soft: #f8e9e7;
+  --status-neutral: #7b7d74;
+  --status-neutral-soft: #eeede8;
+
+  /* Elevation */
+  --e1: 0 1px 2px rgba(27, 29, 26, 0.05), 0 1px 1px rgba(27, 29, 26, 0.03);
+  --e2: 0 2px 6px rgba(27, 29, 26, 0.05), 0 8px 24px -8px rgba(27, 29, 26, 0.10);
+  --e3: 0 12px 32px -8px rgba(27, 29, 26, 0.16), 0 2px 6px rgba(27, 29, 26, 0.05);
+  --e4: 0 24px 64px -12px rgba(20, 22, 18, 0.28), 0 4px 12px rgba(20, 22, 18, 0.08);
+
+  /* Floating (L3) material — near-opaque so text stays readable even when
+     backdrop-filter is unavailable (reduced transparency / software render). */
+  --float-bg: rgba(255, 255, 255, 0.985);
+  --float-border: rgba(205, 207, 197, 0.75);
+  --float-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --scrim: rgba(20, 22, 18, 0.34);
+
+  /* Legacy aliases → 2.0 palette */
   --desktop-bg: var(--canvas);
   --window-bg: var(--canvas);
-  --sidebar-bg: var(--surface-secondary);
+  --sidebar-bg: var(--pane);
   --panel-bg: var(--surface);
   --panel-overlay: var(--surface);
-  --chrome-bg: var(--surface);
+  --chrome-bg: var(--pane);
 
-  --surface-2: var(--surface-secondary);
+  --surface-2: var(--surface-sunken);
   --surface-strong: var(--surface);
 
   --stroke: var(--border);
@@ -109,92 +163,86 @@
   --window-sheen: transparent;
   --window-border: var(--border);
   --window-shadow: 0 1px 2px rgba(32, 33, 31, 0.04);
-  --shadow: 0 6px 20px rgba(32, 33, 31, 0.08);
+  --shadow: var(--e3);
 
   --solid-window: var(--surface);
-  --solid-sidebar: var(--surface-secondary);
+  --solid-sidebar: var(--pane);
   --solid-panel: var(--surface);
-  --solid-chrome: var(--surface);
+  --solid-chrome: var(--pane);
 
   --scrollbar: var(--border-strong);
-  --noise-opacity: 0;
 }
 
-/* --------------------------------- Dark (warm graphite, not inverted) --------------------------------- */
+/* --------------------------------- Dark ---------------------------------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #1c1d1b;
-  --surface: #252622;
-  --surface-secondary: #2d2e29;
-  --surface-hover: #363730;
-  --text-primary: #ecece6;
-  --text-secondary: #a8a99f;
-  --text-tertiary: #77786f;
-  --border: #34352f;
-  --border-strong: #45463e;
-  --accent: #7c9c8a;
-  --accent-strong: #95b3a2;
-  --accent-soft: #2c3a32;
+  --canvas: #141512;
+  --pane: #1a1b17;
+  --surface: #1f211c;
+  --surface-raised: #262822;
+  --surface-sunken: #10110e;
+  --surface-hover: #2d2f28;
+  --surface-secondary: #262822;
+
+  --text-primary: #f0efe8;
+  --text-secondary: #b3b4a9;
+  --text-tertiary: #9a9c91;
+  --text-inverse: #141512;
+
+  --border: #2e3029;
+  --border-strong: #42443b;
+
+  --accent: #8fbca3;
+  --accent-strong: #a5cbb6;
+  --accent-hover: #a5cbb6;
+  --accent-soft: #22342a;
+  --accent-contrast: #0f1f18;
+  --accent-ring: rgba(143, 188, 163, 0.24);
+
+  --gold: #d2a45c;
+  --gold-soft: #33291a;
 
   --status-running: #7fa7c0;
-  --status-running-soft: #26343c;
-  --status-success: #7fae8e;
-  --status-success-soft: #283a2e;
-  --status-warning: #c69b64;
-  --status-warning-soft: #3a3024;
-  --status-danger: #cc807a;
-  --status-danger-soft: #3d2826;
-  --status-neutral: #9a9b91;
-  --status-neutral-soft: #30312c;
+  --status-running-soft: #1f2e38;
+  --status-success: #85b596;
+  --status-success-soft: #1e3026;
+  --status-warning: #c99a5f;
+  --status-warning-soft: #33291b;
+  --status-danger: #d07f78;
+  --status-danger-soft: #382321;
+  --status-neutral: #9a9c92;
+  --status-neutral-soft: #2a2c26;
 
-  --desktop-bg: var(--canvas);
-  --window-bg: var(--canvas);
-  --sidebar-bg: var(--surface-secondary);
-  --panel-bg: var(--surface);
-  --panel-overlay: var(--surface);
-  --chrome-bg: var(--surface);
+  --e1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --e2: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  --e3: 0 16px 40px -10px rgba(0, 0, 0, 0.65);
+  --e4: 0 28px 80px -16px rgba(0, 0, 0, 0.75);
 
-  --surface-2: var(--surface-secondary);
-  --surface-strong: var(--surface);
+  --float-bg: rgba(38, 40, 34, 0.98);
+  --float-border: rgba(66, 68, 59, 0.75);
+  --float-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --scrim: rgba(0, 0, 0, 0.5);
 
-  --stroke: var(--border);
-  --stroke-strong: var(--border-strong);
-  --highlight: var(--surface-hover);
-  --specular-1: var(--border-strong);
-  --specular-2: var(--surface-secondary);
+  --member-claude: #e08a6c;
+  --member-gpt: #3fb596;
+  --member-gemini: #8b96ff;
+  --member-you: #6d9af0;
 
-  --text: var(--text-primary);
-  --text-2: var(--text-secondary);
-  --text-3: var(--text-tertiary);
-
-  --success: var(--status-success);
-  --warning: var(--status-warning);
-  --danger: var(--status-danger);
-
-  --bubble-ai: var(--surface);
-  --bubble-you: var(--accent);
-
-  --window-sheen: transparent;
-  --window-border: var(--border);
+  /* Legacy aliases follow the dark palette through var() references above. */
   --window-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-
-  --solid-window: var(--surface);
-  --solid-sidebar: var(--surface-secondary);
-  --solid-panel: var(--surface);
-  --solid-chrome: var(--surface);
-
-  --scrollbar: var(--border-strong);
-  --noise-opacity: 0;
 }
 
-/* Reduced transparency is the default look now; keep the hook for compatibility. */
+/* Reduced transparency keeps the solid fallback; only overlays are frosted. */
 :root[data-transparency="reduced"],
 :root[data-transparency="standard"] {
   --window-bg: var(--canvas);
-  --sidebar-bg: var(--surface-secondary);
+  --sidebar-bg: var(--pane);
   --panel-bg: var(--surface);
   --panel-overlay: var(--surface);
-  --chrome-bg: var(--surface);
+  --chrome-bg: var(--pane);
+}
+:root[data-transparency="reduced"] {
+  --float-bg: var(--surface);
+  --float-highlight: none;
 }

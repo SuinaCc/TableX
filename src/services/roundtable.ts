@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { getAgent } from '../data/cast'
 import { defaultAgenda, phaseTitle } from '../data/agenda'
+import { friendlyError } from '../utils/errorText'
 import {
   roundtableSystemPrompt,
   streamProvider,
@@ -21,7 +22,7 @@ import {
 
 export type RoundtableEvent =
   | { type: 'phase'; phase: Phase; index: number }
-  | { type: 'conductor'; text: string }
+  | { type: 'conductor'; text: string; tone?: 'error' }
   | { type: 'typing'; agents: AgentId[]; replyTo?: AuthorId }
   | {
       type: 'messageStart'
@@ -31,6 +32,12 @@ export type RoundtableEvent =
     }
   | { type: 'delta'; id: string; text: string }
   | { type: 'replace'; id: string; text: string }
+  | {
+      type: 'messageFail'
+      id: string
+      agent: AgentId
+      error: string
+    }
   | {
       type: 'messageEnd'
       id: string
@@ -69,7 +76,8 @@ export type RoundtableOptions = {
 
 export type RoundtableResult = {
   status: 'done' | 'stopped'
-  reason?: 'budget' | 'aborted'
+  /** `failed` means at least one required turn failed and no deliverable was produced. */
+  reason?: 'budget' | 'aborted' | 'failed'
 }
 
 const FALLBACK_PARTICIPANTS: AgentId[] = ['claude', 'gpt', 'gemini']
@@ -386,10 +394,21 @@ export async function runRoundtable(
       })
     } catch (error) {
       if (aborted()) return null
+      const message =
+        error instanceof Error && error.message ? error.message : String(error)
+      // Let the store drop the empty placeholder bubble and clear typing
+      // before the round loop records the failure note.
+      emit({ type: 'messageFail', id, agent, error: message })
       throw error
     }
 
     if (aborted()) return null
+
+    if (!text.trim()) {
+      const message = `${getAgent(agent).name} 没有返回内容。`
+      emit({ type: 'messageFail', id, agent, error: message })
+      throw new Error(message)
+    }
 
     const inputTokens =
       usage.inputTokens ?? estimateTokens(prompt)
@@ -417,9 +436,6 @@ export async function runRoundtable(
       ),
     })
 
-    if (!text.trim()) {
-      throw new Error(`${getAgent(agent).name} 没有返回内容。`)
-    }
     lastSpeaker = agent
     return { text, usage }
   }
@@ -460,15 +476,33 @@ export async function runRoundtable(
       .filter(Boolean)
       .join('\n\n')
     const roundStatements: { agent: AgentId; text: string }[] = []
+    let roundFailures = 0
 
     for (const agent of speakers) {
       if (aborted()) return { status: 'stopped', reason: 'aborted' }
-      const result = await speak(
-        agent,
-        round,
-        `${basePrompt}\n\n请开始本轮（${round.title}）。`,
-        lastSpeaker ?? undefined,
-      )
+      let result: { text: string; usage: TokenUsage } | null = null
+      try {
+        result = await speak(
+          agent,
+          round,
+          `${basePrompt}\n\n请开始本轮（${round.title}）。`,
+          // Never quote the speaker's own previous turn as the message they reply to.
+          lastSpeaker && lastSpeaker !== agent ? lastSpeaker : undefined,
+        )
+      } catch (error) {
+        if (aborted()) return { status: 'stopped', reason: 'aborted' }
+        // One member's failure (e.g. a web-chat window losing its reply) must
+        // not abort the whole meeting: note it in the transcript and let the
+        // other members finish, so the deliverable can still be produced.
+        roundFailures += 1
+        const message = friendlyError(error)
+        emit({
+          type: 'conductor',
+          text: `${getAgent(agent).name} 本轮发言失败：${message}`,
+          tone: 'error',
+        })
+        continue
+      }
       if (!result) {
         return {
           status: 'stopped',
@@ -479,7 +513,14 @@ export async function runRoundtable(
       if (round.deliver) deliverText = result.text
     }
 
-    if (roundStatements.length === 0) continue
+    if (roundStatements.length === 0) {
+      // Nothing was produced in this round. If every speaker failed (or the
+      // delivery round failed), continuing would only repeat the failures.
+      if (roundFailures > 0 || round.deliver) {
+        return { status: 'stopped', reason: 'failed' }
+      }
+      continue
+    }
 
     // Feed this round forward. Within a round no member sees a peer's draft —
     // the block is assembled only after everyone has spoken.
@@ -518,7 +559,7 @@ export async function runRoundtable(
 
   if (aborted()) return { status: 'stopped', reason: 'aborted' }
   if (!deliverText.trim()) {
-    return { status: 'stopped', reason: 'budget' }
+    return { status: 'stopped', reason: 'failed' }
   }
 
   const deliverable = parseDeliverable(deliverText, task)

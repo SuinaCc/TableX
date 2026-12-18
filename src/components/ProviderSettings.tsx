@@ -149,6 +149,7 @@ export function ProviderSettings() {
     Partial<Record<string, WebChatProbe>>
   >({})
   const nameInput = useRef<HTMLInputElement | null>(null)
+  const keyInput = useRef<HTMLInputElement | null>(null)
 
   const editingEntry =
     editing?.kind === 'model'
@@ -447,12 +448,29 @@ export function ProviderSettings() {
     if (!draft) return
     const target = resolveTarget()
     if (!target) return
-    setTesting(draft.id)
-    setNote(draft.id, { tone: 'pending', text: t('providers.testing') })
+    const typedKey = draft.apiKey.trim()
     const browserKey =
       !desktop && !presetChanged ? (editingEntry?.apiKey.trim() ?? '') : ''
+    const keyless = allowsKeyless({
+      preset: draft.preset,
+      baseUrl: target.baseUrl,
+    })
+    // Skip the round-trip when the key is missing: point at the field instead.
+    if (
+      draft.mode !== 'web' &&
+      !typedKey &&
+      !browserKey &&
+      !savedKey &&
+      !keyless
+    ) {
+      setNote(draft.id, { tone: 'error', text: t('providers.required') })
+      keyInput.current?.focus()
+      return
+    }
+    setTesting(draft.id)
+    setNote(draft.id, { tone: 'pending', text: t('providers.testing') })
     const result = await testConnection(draft.id, {
-      apiKey: draft.apiKey.trim() || browserKey,
+      apiKey: typedKey || browserKey,
       model: target.model,
       baseUrl: target.baseUrl,
       preset: draft.preset,
@@ -730,6 +748,7 @@ export function ProviderSettings() {
             ) : null}
           </span>
           <input
+            ref={keyInput}
             type="password"
             value={draft.apiKey}
             placeholder={
@@ -835,64 +854,72 @@ export function ProviderSettings() {
         </div>
 
         <div className="provider-form-actions">
-          <button
-            type="button"
-            className="btn btn-primary provider-save"
-            onClick={() => void save()}
-          >
-            {t('providers.save')}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void test()}
-            disabled={testing === draft.id || draft.mode === 'web'}
-            title={
-              draft.mode === 'web'
-                ? t('providers.webTestHint')
-                : undefined
-            }
-          >
-            {testing === draft.id ? (
-              <Loader2 size={13} className="spin" />
-            ) : (
-              <PlugZap size={13} />
-            )}
-            {testing === draft.id
-              ? t('providers.testing')
-              : t('providers.test')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost provider-remove"
-            onClick={() => void clearKey()}
-            disabled={!savedKey && !draft.apiKey.trim()}
-          >
-            {t('providers.remove')}
-          </button>
-          {editing?.kind === 'model' ? (
+          <div className="provider-actions-primary">
             <button
               type="button"
-              className={`btn btn-ghost provider-delete ${
-                armedDelete === draft.id ? 'is-armed' : ''
-              }`}
-              onClick={() => void remove()}
-              disabled={models.length <= 1}
+              className="btn btn-primary provider-save"
+              onClick={() => void save()}
+            >
+              {t('providers.save')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void test()}
+              disabled={testing === draft.id || draft.mode === 'web'}
               title={
-                models.length <= 1
-                  ? t('providers.deleteLast')
-                  : t('providers.deleteModel')
+                draft.mode === 'web'
+                  ? t('providers.webTestHint')
+                  : undefined
               }
             >
-              {armedDelete === draft.id
-                ? t('providers.deleteConfirm')
-                : t('providers.deleteModel')}
+              {testing === draft.id ? (
+                <Loader2 size={13} className="spin" />
+              ) : (
+                <PlugZap size={13} />
+              )}
+              {testing === draft.id
+                ? t('providers.testing')
+                : t('providers.test')}
             </button>
-          ) : (
-            <button type="button" className="btn btn-ghost" onClick={closeEditor}>
-              {t('common.cancel')}
+          </div>
+          <div className="provider-actions-secondary">
+            <button
+              type="button"
+              className="btn btn-ghost provider-remove"
+              onClick={() => void clearKey()}
+              disabled={!savedKey && !draft.apiKey.trim()}
+            >
+              {t('providers.remove')}
             </button>
-          )}
+            {editing?.kind === 'model' ? (
+              <button
+                type="button"
+                className={`btn btn-ghost provider-delete ${
+                  armedDelete === draft.id ? 'is-armed' : ''
+                }`}
+                onClick={() => void remove()}
+                disabled={models.length <= 1}
+                title={
+                  models.length <= 1
+                    ? t('providers.deleteLast')
+                    : t('providers.deleteModel')
+                }
+              >
+                {armedDelete === draft.id
+                  ? t('providers.deleteConfirm')
+                  : t('providers.deleteModel')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={closeEditor}
+              >
+                {t('common.cancel')}
+              </button>
+            )}
+          </div>
         </div>
 
         {note ? (

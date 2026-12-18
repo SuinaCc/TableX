@@ -7,6 +7,7 @@ import './styles/glass.css'
 import './styles/app.css'
 import './styles/liquid-glass.css'
 import './styles/baseline.css'
+import './styles/visual-2.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

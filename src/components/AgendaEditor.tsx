@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getAgent } from '../data/cast'
 import {
   MAX_AGENDA_ROUNDS,
@@ -23,6 +23,18 @@ export function AgendaEditor() {
   const resetAgenda = useAppStore((state) => state.resetAgenda)
   const models = useProviderStore((state) => state.models)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [armedRound, setArmedRound] = useState<string | null>(null)
+  const [armedReset, setArmedReset] = useState(false)
+
+  // Armed confirmations fall back to their safe state after a short pause.
+  useEffect(() => {
+    if (!armedRound && !armedReset) return
+    const timer = window.setTimeout(() => {
+      setArmedRound(null)
+      setArmedReset(false)
+    }, 3200)
+    return () => window.clearTimeout(timer)
+  }, [armedRound, armedReset])
 
   const members = roomMembers.flatMap((id) =>
     models.filter((entry) => entry.id === id),
@@ -60,7 +72,23 @@ export function AgendaEditor() {
 
   const removeRound = (id: string): void => {
     if (agenda.rounds.length <= MIN_AGENDA_ROUNDS) return
+    if (armedRound !== id) {
+      setArmedRound(id)
+      setArmedReset(false)
+      return
+    }
+    setArmedRound(null)
     commit(agenda.rounds.filter((item) => item.id !== id))
+  }
+
+  const resetToDefault = (): void => {
+    if (!armedReset) {
+      setArmedReset(true)
+      setArmedRound(null)
+      return
+    }
+    setArmedReset(false)
+    resetAgenda()
   }
 
   const toggleTarget = (round: AgendaRound, id: string): void => {
@@ -78,19 +106,20 @@ export function AgendaEditor() {
         <span className="inspector-label">议程 · {agenda.rounds.length} 轮</span>
         <button
           type="button"
-          className="text-btn"
-          onClick={resetAgenda}
+          className={`text-btn${armedReset ? ' is-armed' : ''}`}
+          onClick={resetToDefault}
           disabled={running}
-          title="恢复模板默认议程"
+          title={armedReset ? '再点一次恢复默认议程' : '恢复模板默认议程'}
         >
           <RotateCcw size={11} />
-          恢复默认
+          {armedReset ? '确认恢复' : '恢复默认'}
         </button>
       </div>
 
       {agenda.rounds.map((round, index) => {
         const isDeliver = round.deliver
         const open = openId === round.id
+        const armed = armedRound === round.id
         return (
           <div className={`agenda-round${isDeliver ? ' is-deliver' : ''}`} key={round.id}>
             <div className="agenda-round-head">
@@ -110,13 +139,13 @@ export function AgendaEditor() {
               {!isDeliver && agenda.rounds.length > MIN_AGENDA_ROUNDS ? (
                 <button
                   type="button"
-                  className="member-action is-danger"
+                  className={`member-action is-danger${armed ? ' is-armed' : ''}`}
                   onClick={() => removeRound(round.id)}
                   disabled={running}
-                  title="删除此轮"
-                  aria-label="删除此轮"
+                  title={armed ? '再点一次确认删除' : '删除此轮'}
+                  aria-label={armed ? '确认删除此轮' : '删除此轮'}
                 >
-                  <Trash2 size={11} />
+                  {armed ? '确认删除' : <Trash2 size={11} />}
                 </button>
               ) : null}
             </div>

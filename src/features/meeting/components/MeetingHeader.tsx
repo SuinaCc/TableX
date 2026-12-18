@@ -2,27 +2,36 @@ import type { ReactNode } from 'react'
 
 interface MeetingHeaderProps {
   title: string
+  /** Human status sentence derived from real state, e.g. "进行中 · 第 2 轮 独立初稿". */
   statusLabel: string
   statusTone: string
   meta?: ReactNode
-  controls?: ReactNode
+  actions?: ReactNode
+  /** Stage content: agenda rail, member seats and the task strip. */
+  children?: ReactNode
 }
 
-/** Meeting header: title, derived status and existing control actions. */
-export function MeetingHeader({ title, statusLabel, statusTone, meta, controls }: MeetingHeaderProps) {
+/** Meeting stage header: status sentence, title, primary actions and stage blocks. */
+export function MeetingHeader({
+  title,
+  statusLabel,
+  statusTone,
+  meta,
+  actions,
+  children,
+}: MeetingHeaderProps) {
   return (
-    <header className="meeting-header">
-      <div className="meeting-header-main">
-        <div className="meeting-title-row">
-          <h1>{title}</h1>
-          <span className={`status-pill is-${statusTone}`}>
-            <span className="status-dot" />
-            {statusLabel}
-          </span>
-        </div>
-        {meta ? <div className="meeting-header-meta">{meta}</div> : null}
+    <header className="stage-head">
+      <div className="stage-kicker-row">
+        <span className={`stage-kicker is-${statusTone}`}>
+          <span className="stage-status-dot" aria-hidden="true" />
+          <span className="stage-status-label">{statusLabel}</span>
+          {meta ? <span className="stage-meta">{meta}</span> : null}
+        </span>
+        {actions ? <div className="stage-actions">{actions}</div> : null}
       </div>
-      {controls ? <div className="meeting-header-controls">{controls}</div> : null}
+      <h1 className="stage-title">{title}</h1>
+      {children}
     </header>
   )
 }

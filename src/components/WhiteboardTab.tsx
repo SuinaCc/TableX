@@ -16,6 +16,7 @@ export function WhiteboardTab() {
           <StickyNote size={18} />
         </div>
         <div className="empty-title">{t('inspector.whiteboard')}</div>
+        <div className="trace-empty-hint">{t('whiteboard.emptyHint')}</div>
       </div>
     )
   }

@@ -1,5 +1,6 @@
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   ChevronRight,
   FileText,
@@ -185,13 +186,14 @@ export function TraceTab() {
       }
     }
     if (message.kind === 'conductor' && message.text) {
+      const isError = message.tone === 'error'
       return {
         id: message.id,
-        Icon: Sparkles,
+        Icon: isError ? AlertTriangle : Sparkles,
         kind: 'conductor',
         label: t('trace.kind.conductor'),
         title: preview(message.text),
-        color: '#0a84ff',
+        color: isError ? '#d64545' : '#0a84ff',
         time,
       }
     }

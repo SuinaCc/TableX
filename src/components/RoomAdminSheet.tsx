@@ -84,8 +84,8 @@ export function RoomAdminSheet() {
               type="button"
               className="icon-btn"
               onClick={closeRoomAdmin}
-              aria-label={t('common.close')}
-              title={t('common.close')}
+              aria-label={`${t('common.close')}${t('room.admin.title')}`}
+              title={`${t('common.close')}${t('room.admin.title')}`}
             >
               <X size={16} />
             </button>

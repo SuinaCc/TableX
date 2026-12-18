@@ -1,3 +1,4 @@
+import { Plus, Star } from 'lucide-react'
 import { getAgent } from '../../../data/cast'
 import { useAppStore } from '../../../stores/useAppStore'
 import type { AgentId } from '../../../types'
@@ -14,10 +15,12 @@ interface ExpertPresenceBarProps {
   contributors: Set<AgentId>
   /** The member whose real profile role marks them as the host, if any. */
   hostId?: AgentId
+  /** Optional invite handler; the connected wrapper wires the real picker. */
+  onInvite?: () => void
 }
 
 const PRESENCE_LABEL: Record<Presence, string> = {
-  host: '组织讨论',
+  host: '主持',
   speaking: '正在发言',
   contributed: '已发言',
   waiting: '待发言',
@@ -29,41 +32,48 @@ function presenceOf(
   contributors: Set<AgentId>,
   hostId?: AgentId,
 ): Presence {
-  if (hostId && id === hostId) return 'host'
+  // Speaking wins over the host badge: a host who is typing is still speaking.
   if (typing.includes(id)) return 'speaking'
+  if (hostId && id === hostId) return 'host'
   if (contributors.has(id)) return 'contributed'
   return 'waiting'
 }
 
 /**
- * Expert presence bar derived only from real state: room roster, typing state
- * and actual message authors. No fabricated activity, no simultaneous blinking.
+ * Expert presence as seat cards: roster, typing state and real message authors
+ * only. No fabricated activity, no simultaneous blinking.
  */
 export function ExpertPresenceBar({
   memberIds,
   typing,
   contributors,
   hostId,
+  onInvite,
 }: ExpertPresenceBarProps) {
   if (memberIds.length === 0) return null
 
   return (
-    <div className="expert-presence" aria-label="专家阵容状态">
-      <ul className="expert-presence-list">
+    <div className="seats" aria-label="专家阵容状态">
+      <ul className="seats-list">
         {memberIds.map((id) => {
           const profile = getAgent(id)
           const presence = presenceOf(id, typing, contributors, hostId)
           return (
             <li
               key={id}
-              className={`expert-presence-item is-${presence}`}
+              className={`seat is-${presence}`}
               data-author={id}
               title={`${profile.name} · ${profile.role || '成员'} · ${PRESENCE_LABEL[presence]}`}
             >
               <Avatar author={id} size="sm" active={presence === 'speaking'} />
-              <span className="expert-presence-copy">
-                <span className="expert-presence-name">{profile.name}</span>
-                <span className="expert-presence-state">
+              <span className="seat-copy">
+                <span className="seat-name">
+                  {profile.name}
+                  {presence === 'host' ? (
+                    <Star size={11} className="seat-host" aria-label="主持人" />
+                  ) : null}
+                </span>
+                <span className="seat-state">
                   <span className="presence-dot" aria-hidden="true" />
                   {PRESENCE_LABEL[presence]}
                 </span>
@@ -72,6 +82,17 @@ export function ExpertPresenceBar({
           )
         })}
       </ul>
+      {onInvite ? (
+        <button
+          type="button"
+          className="seat-add"
+          onClick={onInvite}
+          title="邀请成员"
+          aria-label="邀请成员"
+        >
+          <Plus size={15} />
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -81,6 +102,7 @@ export function ConnectedExpertPresenceBar() {
   const memberIds = useAppStore((state) => state.roomMembers)
   const typing = useAppStore((state) => state.typing)
   const messages = useAppStore((state) => state.messages)
+  const openInvitePicker = useAppStore((state) => state.openInvitePicker)
   const contributors = new Set<AgentId>(
     messages
       .filter((message) => message.kind === 'message' && message.author && message.author !== 'you')
@@ -94,6 +116,7 @@ export function ConnectedExpertPresenceBar() {
       typing={typing}
       contributors={contributors}
       hostId={hostId}
+      onInvite={openInvitePicker}
     />
   )
 }

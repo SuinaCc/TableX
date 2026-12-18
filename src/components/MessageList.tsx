@@ -38,7 +38,7 @@ export function MessageList() {
             ) : null
           case 'conductor':
             return message.text ? (
-              <ConductorNote key={message.id} text={message.text} />
+              <ConductorNote key={message.id} text={message.text} tone={message.tone} />
             ) : null
           case 'whiteboard':
             return message.whiteboard ? (

@@ -73,6 +73,7 @@
         'button[aria-label*="停止"]',
       ],
       assistant: [
+        '[data-message-author-role="assistant"] .markdown',
         '[data-message-author-role="assistant"]',
         '[data-content-search-unit-key$=":assistant"]',
         '[data-chatgpt-search-unit-key$=":assistant"]',
@@ -100,9 +101,11 @@
         'button.stop',
       ],
       assistant: [
-        'model-response .model-response-text',
         'model-response message-content',
+        'model-response .markdown',
         'message-content .markdown',
+        'model-response .model-response-text',
+        '.response-content',
         'model-response',
       ],
     },
@@ -255,7 +258,7 @@
     'i',
   )
   const THINKING_LINE =
-    /^(?:已?思考(?:了)?.*|正在思考.*|思考中.*|thinking.*|thought for .*|reasoning.*|正在搜索.*|搜索中.*|searching.*|正在浏览.*|browsing.*|正在分析.*|analyzing.*|正在生成.*|generating.*|显示思路|显示思考过程|思路展开|show thinking|show thoughts)$/i
+    /^(?:已思考(?:了)?\s*\d*\s*秒?|思考了\s*\d*\s*秒?|思考中.*|正在思考.*|思考\s*$|思考过程|显示思路|隐藏思路|收起思路|展开思路|显示思考过程|隐藏思考过程|thinking(?:\s+for)?\b.*|thought for .*|reasoning\b.*|正在搜索.*|搜索中.*|searching.*|正在浏览.*|browsing.*|正在分析.*|analyzing.*|正在生成.*|generating.*|show thinking|hide thinking|show thoughts)$/i
 
   const CHROME_LINES = new Set([
     '复制',
@@ -292,6 +295,26 @@
     '报告',
     '重试',
     '已复制',
+    '最新一条回复',
+    '跳至最新回复',
+    '跳到最新回复',
+    '最新回复',
+    '思考',
+    '已思考',
+    '思考过程',
+    '显示思路',
+    '隐藏思路',
+    '收起思路',
+    '展开思路',
+    '显示思考过程',
+    '隐藏思考过程',
+    '正在思考',
+    'thinking',
+    'show thinking',
+    'hide thinking',
+    'show thoughts',
+    'new chat',
+    'new conversation',
     'copy',
     'copy code',
     'copy response',
@@ -344,7 +367,44 @@
   }
 
   function isTerminalLine(line) {
-    return isChromeLine(line) || isDisclaimerLine(line)
+    const trimmed = line.trim()
+    return (
+      isChromeLine(trimmed) ||
+      isDisclaimerLine(trimmed) ||
+      THINKING_LINE.test(trimmed)
+    )
+  }
+
+  // innerText often joins trailing button labels onto the answer's last line
+  // ("答案内容 最新一条回复 思考"). Strip those tokens only when they are
+  // whitespace-separated suffixes, so ordinary prose is never truncated.
+  const TRAILING_CHROME_RE =
+    /(?:\s+(?:最新一条回复|跳至最新回复|跳到最新回复|最新回复|思考|已思考|思考了?\s*\d*\s*秒?|思考过程|显示思路|隐藏思路|收起思路|展开思路|显示思考过程|隐藏思考过程|复制回答|复制代码|复制|分享|重新生成回答|重新生成|朗读|听取回答|更多|查看来源|来源|停止生成|停止回答|停止|已复制|copy code|copy response|copy|share|regenerate response|regenerate|read aloud|listen|more|sources|stop generating|stop|export|feedback|retry))+$/i
+
+  function stripTrailingChrome(line) {
+    let current = line
+    let previous = ''
+    while (current !== previous) {
+      previous = current
+      current = current.replace(TRAILING_CHROME_RE, '').trimEnd()
+    }
+    return current
+  }
+
+  function disclaimerAt(line) {
+    const lower = line.toLowerCase()
+    let best = -1
+    for (const phrase of DISCLAIMERS) {
+      const at = lower.indexOf(phrase)
+      if (at >= 0 && (best < 0 || at < best)) best = at
+    }
+    return best
+  }
+
+  function isMeaningful(text) {
+    return /[A-Za-z0-9\u00C0-\u024F\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(
+      text,
+    )
   }
 
   /** Controls at the end of the answer, not the copy buttons inside it. */
@@ -367,6 +427,18 @@
   function cleanReply(raw) {
     let lines = raw.replace(/\r\n?/g, '\n').split('\n')
 
+    // Cut at the site's disclaimer footer even when it lands on the first
+    // line or is concatenated with chrome labels by innerText. Leaving a
+    // leading disclaimer in place used to report page chrome as the reply
+    // while the model was still thinking.
+    for (let index = 0; index < lines.length; index += 1) {
+      const at = disclaimerAt(lines[index])
+      if (at < 0) continue
+      const before = lines[index].slice(0, at).trimEnd()
+      lines = lines.slice(0, index).concat(before ? [before] : [])
+      break
+    }
+
     let start = 0
     while (start < lines.length) {
       const line = lines[start].trim()
@@ -374,7 +446,8 @@
         !line ||
         SPEAKER_LINE.test(line) ||
         THINKING_LINE.test(line) ||
-        isChromeLine(line)
+        isChromeLine(line) ||
+        isDisclaimerLine(line)
       ) {
         start += 1
         continue
@@ -384,16 +457,40 @@
     lines = lines.slice(start)
     if (lines.length) lines[0] = lines[0].replace(SPEAKER_PREFIX, '')
 
-    let cut = lines.length
-    for (let index = 1; index < lines.length; index += 1) {
-      if (isDisclaimerLine(lines[index])) {
-        cut = index
+    // Drop trailing chrome / thinking labels, including tokens that innerText
+    // glued onto the last answer line.
+    let end = lines.length
+    while (end > 0) {
+      const rawLine = lines[end - 1]
+      const line = rawLine.trim()
+      if (!line) {
+        end -= 1
+        continue
+      }
+      const stripped = stripTrailingChrome(line)
+      if (stripped !== line) {
+        lines[end - 1] = stripped
+        if (!stripped) {
+          end -= 1
+          continue
+        }
         break
       }
+      if (isTerminalLine(line)) {
+        end -= 1
+        continue
+      }
+      break
     }
-    const end = Math.min(cut, endOfAnswer(lines))
-    const text = lines.slice(0, end).join('\n').trim()
-    return text.replace(/\n{3,}/g, '\n\n')
+    lines = lines.slice(0, end)
+
+    const answerEnd = endOfAnswer(lines)
+    const text = lines
+      .slice(0, answerEnd)
+      .join('\n')
+      .trim()
+      .replace(/\n{3,}/g, '\n\n')
+    return isMeaningful(text) ? text : ''
   }
 
   function mainRegion() {
@@ -656,40 +753,53 @@
       let count = 0
       let text = ''
 
-      const anchor = promptAnchor()
-      if (anchor) {
-        count = anchor.count
-        text = anchor.text
-      } else if (Date.now() - sendAt > 15000) {
-        // Usually the prompt text is on the page and the anchor above wins.
-        // These paths are only for layouts that render the transcript in a
-        // way innerText cannot see; snapshots keep the previous turn out.
-        const nodes = assistantNodes()
-        if (nodes.length) {
-          const last = textOf(nodes[nodes.length - 1])
-          if (nodes.length > baselineSelectorCount || last !== baselineSelectorText) {
-            count = nodes.length
-            text = last
-          }
+      // 1. Assistant nodes first: they point at the answer body itself, so a
+      //    clipped or collapsed user bubble cannot drag prompt text (or a
+      //    thinking panel) into the reply. Baseline snapshots taken in send()
+      //    keep the previous turn out; chrome-only turns clean to ''.
+      const nodes = assistantNodes()
+      if (nodes.length) {
+        const last = textOf(nodes[nodes.length - 1])
+        if (
+          last &&
+          (nodes.length > baselineSelectorCount || last !== baselineSelectorText)
+        ) {
+          text = last
+          count = askGeneration * 1_000_000 + last.length
         }
-        if (!text) {
-          const speaker = speakerFallback()
-          if (
-            speaker &&
-            (speaker.count > baselineSpeakerCount ||
-              speaker.text !== baselineSpeakerText)
-          ) {
-            count = speaker.count
-            text = speaker.text
-          }
+      }
+
+      // 2. Prompt-tail anchor: fallback for sites without usable selectors.
+      //    Only trusted when the tail of the prompt is fully rendered — a
+      //    clipped bubble could otherwise anchor on an earlier prompt line.
+      if (!text) {
+        const anchor = promptAnchor()
+        if (anchor && anchor.text) {
+          count = anchor.count
+          text = anchor.text
+        }
+      }
+
+      // 3. Last resort for layouts that name the speaker in plain text.
+      if (!text) {
+        const speaker = speakerFallback()
+        if (
+          speaker &&
+          speaker.text &&
+          (speaker.count > baselineSpeakerCount ||
+            speaker.text !== baselineSpeakerText)
+        ) {
+          text = speaker.text
+          count = Math.max(count, speaker.count)
         }
       }
 
       return {
         composer: Boolean(composer()) && !loginWall(),
-        count,
+        count: text ? count : 0,
         text,
         generating: Boolean(stopButton()),
+        pending: composerHasPrompt(),
         url: location.href,
         title: document.title,
       }
@@ -741,12 +851,21 @@
       setTimeout(() => clickWhenReady(element, 20), 120)
 
       // If the click did not clear the composer, Enter is the reliable submit
-      // on every chat site we support.
-      setTimeout(() => {
-        if (!composerHasPrompt()) return
-        const box = composer()
-        if (box) pressEnter(box)
-      }, 1800)
+      // on every chat site we support. Nudge twice: some editors (Gemini's
+      // Quill composer in particular) enable the send button a moment after
+      // the input event and ignore a click that lands while it is disabled.
+      const nudge = (delay) => {
+        setTimeout(() => {
+          if (!composerHasPrompt()) return
+          const box = composer()
+          if (!box) return
+          const button = sendButton()
+          if (usable(button)) button.click()
+          pressEnter(box)
+        }, delay)
+      }
+      nudge(1800)
+      nudge(4200)
 
       return { ok: true }
     },

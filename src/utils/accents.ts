@@ -20,59 +20,59 @@ export type AccentPreset = {
 
 /*
  * All presets stay within the brand's restrained green/gray-green family per
- * Visual Direction 1.0. Accent ids are stable (persisted in prefs), so the
- * three options are relabeled rather than renamed.
+ * Visual Direction 2.0 (Crafted Calm). Accent ids are stable (persisted in
+ * prefs), so the three options are relabeled rather than renamed.
  */
 export const ACCENTS: Record<AccentId, AccentPreset> = {
   blue: {
     id: 'blue',
     label: '松绿（品牌）',
-    swatch: '#526b5d',
+    swatch: '#2f5d4a',
     dark: {
-      accent: '#7c9c8a',
-      strong: '#95b3a2',
-      soft: '#2c3a32',
-      bubble: ['#7c9c8a', '#6b8b79'],
+      accent: '#8fbca3',
+      strong: '#a5cbb6',
+      soft: '#22342a',
+      bubble: ['#8fbca3', '#7dab91'],
     },
     light: {
-      accent: '#526b5d',
-      strong: '#3f574a',
-      soft: '#e9f0ea',
-      bubble: ['#526b5d', '#455c4f'],
+      accent: '#2f5d4a',
+      strong: '#254b3c',
+      soft: '#e3eee7',
+      bubble: ['#2f5d4a', '#264e3e'],
     },
   },
   violet: {
     id: 'violet',
     label: '灰蓝',
-    swatch: '#6b7f95',
+    swatch: '#47657f',
     dark: {
-      accent: '#8ba3ba',
-      strong: '#a6bbce',
-      soft: '#2c3742',
-      bubble: ['#8ba3ba', '#7690a8'],
+      accent: '#86a7c0',
+      strong: '#9dbad0',
+      soft: '#1f2e38',
+      bubble: ['#86a7c0', '#7394ad'],
     },
     light: {
-      accent: '#6b7f95',
-      strong: '#55697f',
-      soft: '#e9eef3',
-      bubble: ['#6b7f95', '#5c7087'],
+      accent: '#47657f',
+      strong: '#39546b',
+      soft: '#e6edf2',
+      bubble: ['#47657f', '#3c5870'],
     },
   },
   green: {
     id: 'green',
     label: '橄榄',
-    swatch: '#7a804f',
+    swatch: '#6c7240',
     dark: {
-      accent: '#9aa260',
-      strong: '#b2b979',
-      soft: '#343627',
-      bubble: ['#9aa260', '#89914f'],
+      accent: '#a3ab6a',
+      strong: '#b8c081',
+      soft: '#2c2f1e',
+      bubble: ['#a3ab6a', '#91995a'],
     },
     light: {
-      accent: '#7a804f',
-      strong: '#636941',
-      soft: '#eff1e3',
-      bubble: ['#7a804f', '#6c7246'],
+      accent: '#6c7240',
+      strong: '#585e32',
+      soft: '#eef0e1',
+      bubble: ['#6c7240', '#5e6337'],
     },
   },
 }

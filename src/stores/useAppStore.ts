@@ -10,6 +10,7 @@ import type {
   RoomRunSnapshot,
   RoomTemplate,
   RunStatus,
+  SettingsCategory,
   TaskSpec,
   ThemeMode,
   Toast,
@@ -26,6 +27,7 @@ import {
   streamProvider,
   type TokenUsage,
 } from '../services/providers'
+import type { ProviderConfigs } from '../services/providers/types'
 import {
   deleteRoomRecord,
   deleteRoomRun,
@@ -54,6 +56,7 @@ import {
 import { autostartStatus, setAutostart } from '../services/system'
 import { checkUpdate, type UpdateInfo } from '../services/updater'
 import { costCnyFor, MONTHLY_BUDGET_CNY } from '../services/usage'
+import { friendlyError } from '../utils/errorText'
 import { isAccentId, type AccentId } from '../utils/accents'
 import { mentionedMemberIds } from '../utils/mentions'
 import { useProviderStore } from './useProviderStore'
@@ -103,6 +106,8 @@ type AppState = {
   settingsOpen: boolean
   /** Member whose card the settings sheet should open. */
   settingsModelId: string | null
+  /** Category the settings sheet should land on (e.g. jump straight to models). */
+  settingsCategory: SettingsCategory | null
   paletteOpen: boolean
   inspectorOpen: boolean
   inspectorTab: InspectorTab
@@ -150,7 +155,7 @@ type AppState = {
   setAutoStart: (value: boolean) => Promise<void>
   checkUpdates: (silent?: boolean) => Promise<void>
   autoCheckUpdates: () => Promise<void>
-  openSettings: (modelId?: string) => void
+  openSettings: (modelId?: string, category?: SettingsCategory) => void
   closeSettings: () => void
   clearSettingsModelId: () => void
   openPalette: () => void
@@ -165,7 +170,8 @@ type AppState = {
 
   togglePlayback: () => void
   tickElapsed: () => void
-  sendUserMessage: (text: string) => void
+  /** Resolves false when the utterance was rejected and kept as a draft. */
+  sendUserMessage: (text: string) => Promise<boolean>
   followUp: (text: string) => Promise<void>
   stopFollowUp: () => void
 
@@ -190,7 +196,10 @@ type AppState = {
   refreshHistory: () => Promise<void>
   openHistoryRun: (runId: string) => Promise<void>
   deleteHistoryRun: (runId: string) => Promise<void>
-  startLive: (seedText?: string) => Promise<void>
+  startLive: (
+    seedText?: string,
+    admission?: { configs: ProviderConfigs; participants: AgentId[] },
+  ) => Promise<void>
   stopLive: () => void
   openTaskSheet: () => void
   closeTaskSheet: () => void
@@ -410,11 +419,55 @@ function resetRoomState(room: RoomEntry | undefined): Partial<AppState> {
 }
 
 function failedRunMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return '运行失败，请检查模型配置后重试。'
+  return friendlyError(error)
 }
 
-export const useAppStore = create<AppState>((set, get) => ({
+type LiveAdmission = { configs: ProviderConfigs; participants: AgentId[] }
+
+export const useAppStore = create<AppState>((set, get) => {
+  /**
+   * Decide whether a live run may start. When it may not, route the user to the
+   * exact surface that unblocks it (task sheet / invite picker / model settings)
+   * and return null so callers can keep the user's draft intact.
+   */
+  const admitLive = async (): Promise<LiveAdmission | null> => {
+    if (get().runStatus === 'running') return null
+    followUpController?.abort()
+    if (!get().roomHydrated) await get().hydrateRoom()
+    if (!get().taskSpec.goal.trim()) {
+      get().showToast('先填写任务目标')
+      get().openTaskSheet()
+      return null
+    }
+
+    const provider = useProviderStore.getState()
+    const configs = provider.configs
+    const modelIds = new Set(provider.models.map((entry) => entry.id))
+    const roster = get().roomMembers.filter((id) => modelIds.has(id))
+    if (roster.length === 0) {
+      get().showToast(t('room.needMembers'))
+      get().openInvitePicker()
+      return null
+    }
+    const unconfigured = roster.filter((id) => !isConfigured(configs[id]))
+    if (unconfigured.length === roster.length) {
+      get().showToast(t('room.needMemberConfig'))
+      // Land directly on the models category with the first unconfigured member
+      // expanded, so the fix is one field away instead of hidden behind a tab.
+      get().openSettings(unconfigured[0], 'models')
+      return null
+    }
+    if (unconfigured.length > 0) {
+      const missing = unconfigured.map((id) => getAgent(id).name)
+      get().showToast(`跳过未配置成员：${missing.join(' / ')}`)
+    }
+    return {
+      configs,
+      participants: roster.filter((id) => isConfigured(configs[id])),
+    }
+  }
+
+  return {
   view: initialView,
   activeRoomId: initialRoomId,
   rooms: seedEntries(),
@@ -436,6 +489,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateBusy: false,
   settingsOpen: initialSettingsOpen,
   settingsModelId: null,
+  settingsCategory: null,
   paletteOpen: false,
   inspectorOpen: initialInspectorOpen,
   inspectorTab: 'overview',
@@ -578,9 +632,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  openSettings: (modelId) =>
-    set({ settingsOpen: true, settingsModelId: modelId ?? null }),
-  closeSettings: () => set({ settingsOpen: false, settingsModelId: null }),
+  openSettings: (modelId, category) =>
+    set({
+      settingsOpen: true,
+      settingsModelId: modelId ?? null,
+      settingsCategory: category ?? null,
+    }),
+  closeSettings: () =>
+    set({ settingsOpen: false, settingsModelId: null, settingsCategory: null }),
   clearSettingsModelId: () => set({ settingsModelId: null }),
   openPalette: () => set({ paletteOpen: true }),
   closePalette: () => set({ paletteOpen: false }),
@@ -706,13 +765,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ runElapsed: get().runElapsed + 1000 })
   },
 
-  sendUserMessage: (text) => {
+  sendUserMessage: async (text) => {
     const trimmed = text.trim()
-    if (!trimmed) return
+    if (!trimmed) return false
     const state = get()
     if (state.followUpBusy) {
       get().showToast('正在回复，请稍候')
-      return
+      return false
     }
     const canFollowUp =
       Boolean(state.runId) &&
@@ -740,16 +799,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (canFollowUp) {
       appendUserMessage()
       void get().followUp(trimmed)
-      return
+      return true
     }
     if (state.runStatus === 'running') {
       appendUserMessage()
       get().showToast('已记录插话，会带进后续轮次')
-      return
+      return true
     }
     // Idle: the user's first utterance starts the roundtable. startLive injects
     // this text as the opening message so it joins the goal in round 1.
-    void get().startLive(trimmed)
+    const admission = await admitLive()
+    if (!admission) return false
+    void get().startLive(trimmed, admission)
+    return true
   },
 
   followUp: async (text) => {
@@ -920,6 +982,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               kind: 'conductor',
               text: `${agentName(agent)} 追问失败：${failedRunMessage(failed)}`,
               time: now(),
+              tone: 'error',
             },
           ],
         })
@@ -937,6 +1000,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               kind: 'conductor',
               text: `${agentName(agent)} 没有返回内容。`,
               time: now(),
+              tone: 'error',
             },
           ],
         })
@@ -1376,37 +1440,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  startLive: async (seedText) => {
-    if (get().runStatus === 'running') return
-    followUpController?.abort()
-    if (!get().roomHydrated) await get().hydrateRoom()
-    if (!get().taskSpec.goal.trim()) {
-      get().showToast('先填写任务目标')
-      get().openTaskSheet()
-      return
-    }
-
-    const provider = useProviderStore.getState()
-    const configs = provider.configs
-    const modelIds = new Set(provider.models.map((entry) => entry.id))
-    const roster = get().roomMembers.filter((id) => modelIds.has(id))
-    if (roster.length === 0) {
-      get().showToast(t('room.needMembers'))
-      get().openInvitePicker()
-      return
-    }
-    const participants = roster.filter((id) => isConfigured(configs[id]))
-    if (participants.length === 0) {
-      get().showToast(t('room.needMemberConfig'))
-      get().openSettings()
-      return
-    }
-    const missing = roster
-      .filter((id) => !isConfigured(configs[id]))
-      .map((id) => getAgent(id).name)
-    if (missing.length > 0) {
-      get().showToast(`跳过未配置成员：${missing.join(' / ')}`)
-    }
+  startLive: async (seedText, admission) => {
+    const resolved = admission ?? (await admitLive())
+    if (!resolved) return
+    const { configs, participants } = resolved
 
     liveController?.abort()
     const controller = new AbortController()
@@ -1498,7 +1535,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           set({
             messages: [
               ...state.messages,
-              { id: uid(), kind: 'conductor', text: event.text, time: now() },
+              {
+                id: uid(),
+                kind: 'conductor',
+                text: event.text,
+                time: now(),
+                ...(event.tone ? { tone: event.tone } : {}),
+              },
             ],
           })
           break
@@ -1591,6 +1634,15 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
           break
         }
+        case 'messageFail': {
+          set({
+            messages: state.messages.filter((message) => message.id !== event.id),
+            streamingMessageId: null,
+            typing: [],
+            typingReply: null,
+          })
+          break
+        }
         case 'activity':
           set({
             messages: [
@@ -1630,15 +1682,19 @@ export const useAppStore = create<AppState>((set, get) => ({
           set({ budgetUsed: event.used })
           break
         case 'deliverable': {
+          // On narrow layouts the inspector is an overlay drawer: forcing it
+          // open would cover the stage, so surface an unread badge instead.
+          const narrow =
+            typeof window !== 'undefined' && window.innerWidth <= 1180
           set({
             runDeliverable: event.deliverable,
             messages: [
               ...state.messages,
               { id: uid(), kind: 'deliverable', time: now() },
             ],
-            inspectorOpen: true,
+            ...(narrow ? {} : { inspectorOpen: true }),
             inspectorTab: 'deliverable',
-            deliverableUnread: false,
+            deliverableUnread: narrow,
           })
           void saveRoomArtifact(
             event.deliverable,
@@ -1683,6 +1739,28 @@ export const useAppStore = create<AppState>((set, get) => ({
           typingReply: null,
           streamingMessageId: null,
         })
+      } else if (result.reason === 'failed') {
+        // Individual member failures are already noted in the transcript; the
+        // run only reaches this branch when no deliverable could be produced.
+        set({
+          runStatus: 'error',
+          playing: false,
+          finished: true,
+          typing: [],
+          typingReply: null,
+          streamingMessageId: null,
+          messages: [
+            ...get().messages,
+            {
+              id: uid(),
+              kind: 'conductor',
+              text: '运行出错：未能生成交付物。已保留当前讨论，可重新运行或调整成员后重试。',
+              time: now(),
+              tone: 'error',
+            },
+          ],
+        })
+        get().showToast('圆桌运行出错，详情见对话')
       } else {
         const reason =
           result.reason === 'budget'
@@ -1727,6 +1805,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               kind: 'conductor',
               text: `运行出错：${failedRunMessage(error)}`,
               time: now(),
+              tone: 'error',
             },
           ],
         })
@@ -1782,4 +1861,5 @@ export const useAppStore = create<AppState>((set, get) => ({
     void saveRoomAgenda(roomId, next).catch(() => {})
     get().showToast('已恢复模板默认议程')
   },
-}))
+  }
+})

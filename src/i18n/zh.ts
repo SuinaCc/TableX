@@ -13,6 +13,11 @@ export const zh = {
   'nav.localAccount': '本地账户',
 
   'createRoom.title': '新建圆桌',
+  'createRoom.close': '关闭新建圆桌',
+  'createRoom.nameRequired': '先填写圆桌名称',
+  'createRoom.goalRequired': '先填写任务目标',
+  'createRoom.membersRequired': '至少选择一位成员',
+  'createRoom.orderHint': '按列表顺序依次发言，首位担任主持',
   'createRoom.name': '名称',
   'createRoom.goal': '目标',
   'createRoom.deliverable': '期望交付物',
@@ -91,13 +96,15 @@ export const zh = {
   'agent.detail.done': '本轮工作已交付',
   'agent.detail.paused': '等待继续',
 
-  'composer.send': '发送',
+  'composer.mentionEmpty': '没有匹配的成员',
   'composer.mention': '提及成员',
   'composer.attach': '添加附件',
+  'composer.send': '发送',
 
   'msg.reply': '回复',
 
   'inspector.title': '检查器',
+  'inspector.close': '关闭检查器',
   'inspector.overview': '概览',
   'inspector.task': '任务',
   'inspector.whiteboard': '白板',
@@ -133,6 +140,7 @@ export const zh = {
   'trace.timeline': '时间线',
   'trace.live': '实时',
   'trace.emptyHint': '在输入框说出你的第一句话，圆桌即开始讨论。',
+  'whiteboard.emptyHint': '讨论中提炼的共识、风险与待办会收集在这里。',
   'trace.kind.tool': '工具',
   'trace.kind.search': '检索',
   'trace.kind.write': '生成',
@@ -178,6 +186,7 @@ export const zh = {
   'palette.delivered': '已执行',
 
   'deliverable.view': '查看交付物',
+  'deliverable.emptyHint': '完成一次圆桌后，主持人会在这里输出可导出的交付物。',
   'deliverable.export': '导出 Markdown',
   'deliverable.exportHtml': '导出 HTML',
   'deliverable.print': '打印 PDF',
@@ -226,7 +235,7 @@ export const zh = {
   'settings.usageMonth': '本月',
   'settings.usageEmpty': '本月暂无调用',
   'settings.about': '关于',
-  'settings.close': '关闭',
+  'settings.close': '关闭设置',
 
   'providers.note': '密钥保存在浏览器本地存储。',
   'providers.noteDesktop':

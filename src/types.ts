@@ -65,6 +65,8 @@ export type ChatMessage = {
   phase?: { round: string; title: string }
   whiteboard?: WhiteboardItem
   activity?: AgentActivity
+  /** Visual emphasis for system narration; 'error' marks failure notes. */
+  tone?: 'error'
 }
 
 export type Phase = {
@@ -136,6 +138,7 @@ export type RoomRunSnapshot = {
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark'
+export type SettingsCategory = 'appearance' | 'models' | 'startup' | 'usage'
 export type InspectorTab =
   | 'overview'
   | 'task'

@@ -21,6 +21,7 @@ import { useProviderStore } from '../stores/useProviderStore'
 import { useUsageStore } from '../stores/useUsageStore'
 import type { RoomEntry, RoomSummary, RoomTemplate, RunStatus } from '../types'
 import { Avatar } from './Avatar'
+import { IconTile, type IconTileTone } from './IconTile'
 
 function previewOf(text: string): string {
   const plain = text
@@ -30,6 +31,13 @@ function previewOf(text: string): string {
     .replace(/\s+/g, ' ')
     .trim()
   return plain.length > 30 ? `${plain.slice(0, 30)}…` : plain
+}
+
+function templateTone(template: RoomTemplate): IconTileTone {
+  if (template === 'product') return 'accent'
+  if (template === 'code') return 'blue'
+  if (template === 'reading') return 'gold'
+  return 'neutral'
 }
 
 function RoomIcon({ template }: { template: RoomTemplate }) {
@@ -42,9 +50,9 @@ function RoomIcon({ template }: { template: RoomTemplate }) {
           ? BookOpen
           : MessageSquare
   return (
-    <span className="side-icon">
-      <Icon size={14} />
-    </span>
+    <IconTile tone={templateTone(template)} size="md">
+      <Icon size={15} />
+    </IconTile>
   )
 }
 
@@ -56,6 +64,13 @@ function statusText(status: RunStatus): string {
   return '待开始'
 }
 
+function statusDotClass(status: RunStatus): string {
+  if (status === 'running') return 'run'
+  if (status === 'done') return 'ok'
+  if (status === 'error') return 'danger'
+  return ''
+}
+
 function PrivateItem({ chat }: { chat: RoomSummary }) {
   const view = useAppStore((state) => state.view)
   const setView = useAppStore((state) => state.setView)
@@ -65,17 +80,15 @@ function PrivateItem({ chat }: { chat: RoomSummary }) {
   return (
     <button
       type="button"
-      className={`side-item ${active ? 'is-active' : ''}`}
+      className={`side-item side-private-item ${active ? 'is-active' : ''}`}
       onClick={() => setView({ kind: 'private', agentId: chat.agentId! })}
     >
       <Avatar author={chat.agentId} size="sm" />
       <span className="side-copy">
-        <span className="side-title">
-          {chat.title}
-          <span className="side-time">{chat.time}</span>
-        </span>
+        <span className="side-title">{chat.title}</span>
         <span className="side-sub">{chat.subtitle}</span>
       </span>
+      <span className="side-time">{chat.time}</span>
     </button>
   )
 }
@@ -143,13 +156,13 @@ function RoomItem({
       >
         <RoomIcon template={room.template} />
         <span className="side-copy">
-          <span className="side-title">
-            {room.title}
-            <span className="side-time">{statusText(status)}</span>
-          </span>
+          <span className="side-title">{room.title}</span>
           <span className="side-sub">{subtitle}</span>
         </span>
-        {status === 'running' ? <span className="unread-dot" /> : null}
+        <span className={`side-status is-${status}`}>
+          <span className={`dot ${statusDotClass(status)}`} />
+          {statusText(status)}
+        </span>
       </button>
       <button
         type="button"
@@ -258,8 +271,45 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-scroll">
+        <section>
+          <div className="section-label section-label-row">
+            <span>{t('nav.rooms')}</span>
+            <button
+              type="button"
+              className="section-add"
+              onClick={openCreateRoom}
+              title={t('nav.newRoom')}
+              aria-label={t('nav.newRoom')}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+          {filteredRooms.map((room) => (
+            <RoomItem
+              key={room.id}
+              room={room}
+              adminOpen={adminRoomId === room.id}
+              dragging={dragId === room.id}
+              dropTarget={overId === room.id && dragId !== room.id}
+              onDragStart={(roomId) => {
+                setDragId(roomId)
+                setOverId(roomId)
+              }}
+              onDragOver={(roomId) => {
+                if (dragId && dragId !== roomId) setOverId(roomId)
+              }}
+              onDrop={dropRoom}
+              onDragEnd={() => {
+                setDragId(null)
+                setOverId(null)
+              }}
+              onOpenAdmin={openRoomAdmin}
+            />
+          ))}
+        </section>
+
         {models.length > 0 ? (
-          <section>
+          <section className="side-section-private">
             <div className="section-label section-label-row">
               <span>{t('nav.private')}</span>
               <button
@@ -269,43 +319,17 @@ export function Sidebar() {
                 title={t('nav.startPrivate')}
                 aria-label={t('nav.startPrivate')}
               >
-                <Plus size={12} />
+                <Plus size={13} />
               </button>
             </div>
             {filteredPrivate.map((chat) => (
               <PrivateItem key={chat.id} chat={chat} />
             ))}
             {filteredPrivate.length === 0 && !query ? (
-              <div className="section-empty">{t('nav.noPrivate')}</div>
+              <div className="section-empty">
+                {t('nav.noPrivate')} · 点击 + 开始
+              </div>
             ) : null}
-          </section>
-        ) : null}
-
-        {filteredRooms.length > 0 ? (
-          <section>
-            <div className="section-label">{t('nav.rooms')}</div>
-            {filteredRooms.map((room) => (
-              <RoomItem
-                key={room.id}
-                room={room}
-                adminOpen={adminRoomId === room.id}
-                dragging={dragId === room.id}
-                dropTarget={overId === room.id && dragId !== room.id}
-                onDragStart={(roomId) => {
-                  setDragId(roomId)
-                  setOverId(roomId)
-                }}
-                onDragOver={(roomId) => {
-                  if (dragId && dragId !== roomId) setOverId(roomId)
-                }}
-                onDrop={dropRoom}
-                onDragEnd={() => {
-                  setDragId(null)
-                  setOverId(null)
-                }}
-                onOpenAdmin={openRoomAdmin}
-              />
-            ))}
           </section>
         ) : null}
 
@@ -320,13 +344,16 @@ export function Sidebar() {
           className="new-room"
           onClick={openCreateRoom}
         >
-          <Plus size={14} />
+          <Plus size={15} />
           {t('nav.newRoom')}
         </button>
         <div className="usage-card" title={usageTitle}>
           <div className="usage-row">
             <span>{t('nav.usage')}</span>
-            <span className="usage-amount">¥{monthCost.toFixed(2)}</span>
+            <span className="usage-amount num">
+              ¥{monthCost.toFixed(2)}
+              <em> / ¥{monthlyBudgetCny}</em>
+            </span>
           </div>
           <div className="usage-bar">
             <span
@@ -335,19 +362,17 @@ export function Sidebar() {
             />
           </div>
           <div className="usage-meta">
-            <span>{budgetLabel}</span>
+            <span>{budgetLabel} 预算</span>
             <span>
-              {usageModels > 0 ? `${usageModels} 个模型` : '暂无调用'}
+              {usageModels > 0
+                ? `${usageModels} 个模型 · ${usageRequests} 次`
+                : '暂无调用'}
             </span>
           </div>
         </div>
-        <div className="account-row">
-          <Avatar author="you" size="sm" />
-          <div className="account-copy">
-            <div className="account-name">{t('common.you')}</div>
-            <div className="account-sub">{t('nav.localAccount')}</div>
-          </div>
-          <span className="account-status" aria-hidden="true" />
+        <div className="local-row">
+          <span className="dot ok" />
+          本地模式 · 数据仅存本机
         </div>
       </div>
     </aside>

@@ -15,6 +15,7 @@ import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useTheme } from './hooks/useTheme'
+import { t } from './i18n/zh'
 import { isTauriRuntime } from './services/platform'
 import { useAppStore } from './stores/useAppStore'
 import { useChatStore } from './stores/useChatStore'
@@ -81,6 +82,7 @@ export default function App() {
 
   const view = useAppStore((state) => state.view)
   const inspectorOpen = useAppStore((state) => state.inspectorOpen)
+  const setInspectorOpen = useAppStore((state) => state.setInspectorOpen)
   const reduceMotion = useAppStore((state) => state.reduceMotion)
   const runStatus = useAppStore((state) => state.runStatus)
 
@@ -107,6 +109,17 @@ export default function App() {
                 <Inspector key="inspector" />
               ) : null}
             </AnimatePresence>
+            {/* Narrow layouts turn the inspector into a drawer; the scrim makes
+                it obvious the panel is temporary and dismisses it on click. */}
+            {view.kind === 'room' && inspectorOpen ? (
+              <button
+                type="button"
+                className="inspector-scrim"
+                aria-label={t('inspector.close')}
+                tabIndex={-1}
+                onClick={() => setInspectorOpen(false)}
+              />
+            ) : null}
           </div>
         </div>
 

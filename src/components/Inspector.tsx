@@ -2,13 +2,14 @@ import {
   Activity,
   FileText,
   History,
+  LayoutDashboard,
   ListChecks,
   StickyNote,
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { motion } from 'motion/react'
-import { LayoutDashboard } from 'lucide-react'
+import { useEffect } from 'react'
 import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 import type { InspectorTab } from '../types'
@@ -45,6 +46,19 @@ export function Inspector() {
     history: false,
   }
 
+  // On narrow layouts the inspector is an overlay drawer, so Escape should
+  // dismiss it — unless a modal sheet stacked above it owns the key.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (window.innerWidth > 1180) return
+      if (document.querySelector('.sheet-backdrop')) return
+      setInspectorOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setInspectorOpen])
+
   return (
     <motion.aside
       className="inspector"
@@ -60,10 +74,10 @@ export function Inspector() {
             type="button"
             className="icon-btn"
             onClick={() => setInspectorOpen(false)}
-            aria-label={t('common.close')}
-            title={t('common.close')}
+            aria-label={t('inspector.close')}
+            title={t('inspector.close')}
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         </div>
         <div
@@ -77,13 +91,14 @@ export function Inspector() {
               type="button"
               role="tab"
               aria-selected={inspectorTab === id}
+              aria-label={label}
+              title={label}
               className={`inspector-tab ${
                 inspectorTab === id ? 'is-active' : ''
               }`}
               onClick={() => setInspectorTab(id)}
             >
-              <Icon size={12} />
-              {label}
+              <Icon size={15} />
               {unread[id] ? <span className="tab-dot" /> : null}
             </button>
           ))}

@@ -69,6 +69,11 @@ export function CommandPalette() {
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
+  // Footer shows where the next command will land instead of repeating the app name.
+  const contextLabel =
+    view.kind === 'room'
+      ? rooms.find((room) => room.id === activeRoomId)?.title || '当前圆桌'
+      : `与 ${getAgent(view.agentId).name} 私聊`
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const store = useAppStore.getState()
@@ -84,7 +89,7 @@ export function CommandPalette() {
         label: liveRunning
           ? '停止运行'
           : runStatus === 'idle'
-            ? '发言开始讨论'
+            ? '开始讨论'
             : t('palette.run.restart'),
         keywords: 'play pause resume run 运行 暂停 继续 开始 发言 停止',
         Icon: liveRunning
@@ -261,11 +266,20 @@ export function CommandPalette() {
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return commands
-    return commands.filter((command) =>
-      `${command.label} ${command.keywords} ${groupLabel[command.group]}`
-        .toLowerCase()
-        .includes(needle),
-    )
+    // Rank matches: label prefix > label substring > keyword/group hit, so
+    // typing an exact command name never puts a loosely related item first.
+    const scored: { command: PaletteCommand; score: number; index: number }[] =
+      []
+    commands.forEach((command, index) => {
+      const label = command.label.toLowerCase()
+      const keywords =
+        `${command.keywords} ${groupLabel[command.group]}`.toLowerCase()
+      if (label.startsWith(needle)) scored.push({ command, score: 0, index })
+      else if (label.includes(needle)) scored.push({ command, score: 1, index })
+      else if (keywords.includes(needle)) scored.push({ command, score: 2, index })
+    })
+    scored.sort((a, b) => a.score - b.score || a.index - b.index)
+    return scored.map((entry) => entry.command)
   }, [commands, query])
 
   useEffect(() => {
@@ -338,8 +352,38 @@ export function CommandPalette() {
     node?.scrollIntoView({ block: 'nearest' })
   }, [active, paletteOpen, filtered.length])
 
+  const searching = query.trim().length > 0
   let index = -1
   const activeCommand = filtered[active]
+
+  const renderItem = (command: PaletteCommand) => {
+    index += 1
+    const itemIndex = index
+    const isActive = itemIndex === active
+    return (
+      <button
+        key={command.id}
+        id={`palette-option-${command.id}`}
+        type="button"
+        role="option"
+        aria-selected={isActive}
+        className={`palette-item ${isActive ? 'is-active' : ''}`}
+        onMouseEnter={() => setActive(itemIndex)}
+        onClick={() => {
+          closePalette()
+          command.run()
+        }}
+      >
+        <span className="palette-item-icon">
+          <command.Icon size={13} />
+        </span>
+        <span className="palette-item-label">{command.label}</span>
+        {isActive ? (
+          <ArrowRight size={12} className="palette-enter" />
+        ) : null}
+      </button>
+    )
+  }
 
   return (
     <AnimatePresence>
@@ -397,6 +441,10 @@ export function CommandPalette() {
                   <Search size={14} />
                   {t('palette.empty')}
                 </div>
+              ) : searching ? (
+                <div className="palette-group">
+                  {filtered.map((command) => renderItem(command))}
+                </div>
               ) : (
                 groupOrder.map((group) => {
                   const items = filtered.filter(
@@ -405,37 +453,10 @@ export function CommandPalette() {
                   if (items.length === 0) return null
                   return (
                     <div key={group} className="palette-group">
-                      <div className="palette-group-label">{groupLabel[group]}</div>
-                      {items.map((command) => {
-                        index += 1
-                        const itemIndex = index
-                        const isActive = itemIndex === active
-                        return (
-                          <button
-                            key={command.id}
-                            id={`palette-option-${command.id}`}
-                            type="button"
-                            role="option"
-                            aria-selected={isActive}
-                            className={`palette-item ${isActive ? 'is-active' : ''}`}
-                            onMouseEnter={() => setActive(itemIndex)}
-                            onClick={() => {
-                              closePalette()
-                              command.run()
-                            }}
-                          >
-                            <span className="palette-item-icon">
-                              <command.Icon size={13} />
-                            </span>
-                            <span className="palette-item-label">
-                              {command.label}
-                            </span>
-                            {isActive ? (
-                              <ArrowRight size={12} className="palette-enter" />
-                            ) : null}
-                          </button>
-                        )
-                      })}
+                      <div className="palette-group-label">
+                        {groupLabel[group]}
+                      </div>
+                      {items.map((command) => renderItem(command))}
                     </div>
                   )
                 })
@@ -444,9 +465,9 @@ export function CommandPalette() {
 
             <div className="palette-foot">
               <span className="palette-hint">{t('palette.hint')}</span>
-              <span className="palette-brand">
+              <span className="palette-brand" title={contextLabel}>
                 <Palette size={10} />
-                TableX
+                {contextLabel}
               </span>
             </div>
           </motion.div>

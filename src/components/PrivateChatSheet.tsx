@@ -57,8 +57,8 @@ export function PrivateChatSheet() {
                 type="button"
                 className="icon-btn"
                 onClick={close}
-                aria-label={t('common.close')}
-                title={t('common.close')}
+                aria-label={`${t('common.close')}${t('nav.startPrivate')}`}
+                title={`${t('common.close')}${t('nav.startPrivate')}`}
               >
                 <X size={16} />
               </button>

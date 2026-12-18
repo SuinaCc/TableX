@@ -1,7 +1,6 @@
 import { X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { t } from '../i18n/zh'
 import { useAppStore } from '../stores/useAppStore'
 
 type Draft = {
@@ -108,8 +107,8 @@ export function TaskSheet() {
                 type="button"
                 className="icon-btn"
                 onClick={closeTaskSheet}
-                aria-label={t('common.close')}
-                title={t('common.close')}
+                aria-label="关闭编辑任务"
+                title="关闭编辑任务"
               >
                 <X size={16} />
               </button>

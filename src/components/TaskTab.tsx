@@ -114,7 +114,7 @@ export function TaskTab() {
                 <button
                   type="button"
                   className="member-action"
-                  onClick={() => openSettings(entry.id)}
+                  onClick={() => openSettings(entry.id, 'models')}
                   title={t('room.editMember')}
                   aria-label={t('room.editMember')}
                 >
@@ -141,7 +141,7 @@ export function TaskTab() {
           <button
             type="button"
             className="text-btn"
-            onClick={() => openSettings()}
+            onClick={() => openSettings(undefined, 'models')}
           >
             {t('room.configureModels')}
           </button>

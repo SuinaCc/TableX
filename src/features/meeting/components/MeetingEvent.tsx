@@ -47,7 +47,7 @@ export function MeetingEvent({ event, isLast = false }: MeetingEventProps) {
       case 'conductor':
         return raw.text ? (
           <div className="timeline-item is-conductor">
-            <ConductorNote text={raw.text} />
+            <ConductorNote text={raw.text} tone={raw.tone} />
           </div>
         ) : null
       case 'whiteboard':

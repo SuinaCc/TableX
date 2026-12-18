@@ -18,6 +18,7 @@ export function MeetingOverview() {
   const whiteboard = useAppStore((state) => state.whiteboard)
   const activeRoomId = useAppStore((state) => state.activeRoomId)
   const runId = useAppStore((state) => state.runId)
+  const runStatus = useAppStore((state) => state.runStatus)
 
   const positions = useRuntimeStore((state) => state.positions)
   const disagreements = useRuntimeStore((state) => state.disagreements)
@@ -161,8 +162,14 @@ export function MeetingOverview() {
       {!deliverable && !hasStructured && whiteboard.length === 0 ? (
         <section className="overview-section">
           <span className="overview-kicker">会议概览</span>
-          <div className="overview-primary" style={{ color: 'var(--text-3)' }}>
-            讨论进行中，结论与分歧会在这里逐步呈现。
+          <div className="overview-primary is-muted">
+            {runStatus === 'idle'
+              ? '会议开始后，结论、分歧和待办会在这里沉淀。'
+              : runStatus === 'running'
+                ? '讨论进行中，结论与分歧会在这里逐步呈现。'
+                : runStatus === 'done'
+                  ? '会议已完成，暂无可汇总的结论。'
+                  : '本次运行没有产生结论；可重新运行或继续追问。'}
           </div>
         </section>
       ) : null}
