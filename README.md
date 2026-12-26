@@ -11,7 +11,7 @@
 [![CI](https://github.com/SuinaCc/TableX/actions/workflows/ci.yml/badge.svg)](https://github.com/SuinaCc/TableX/actions/workflows/ci.yml)
 [![Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](#安装)
 [![Version](https://img.shields.io/badge/version-v0.21.0-blue)](#版本记录)
-[![License](https://img.shields.io/badge/license-TBD-lightgrey)](#许可证)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](#许可证)
 
 </div>
 
@@ -258,7 +258,7 @@ pnpm build
 
 ## 许可证
 
-本项目暂未声明开源许可证。在添加 `LICENSE` 文件前，默认保留所有权利；正式开源前请先选择并添加许可证。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，Copyright (c) 2026 SuinaCc。该许可证为源码可用许可证，不属于 OSI 认可的开源许可证；GitHub 会归类为 Other。
 
 ## 致谢
 
